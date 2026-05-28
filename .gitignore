@@ -1,0 +1,21 @@
+# Embedded Python
+python/
+!python/python.exe
+
+# Python cache
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Output
+output/*.json
+output/*.html
+
+# IDE
+.vscode/
+.idea/
+
+# Project-specific
+流水线.txt
+.claude/
+CLAUDE.md
