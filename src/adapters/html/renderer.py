@@ -44,7 +44,17 @@ def _render_scene(scene, index, total):
     p.append(f"<section class='slide' id='{scene.scene_id}' data-index='{index}'>")
     p.append(f"  <div class='slide-progress'>{index + 1} / {total}</div>")
     p.append(f"  <h2>{html.escape(scene.title)}</h2>")
-    p.append(f"  <p class='slide-goal'>{html.escape(scene.goal)}</p>")
+    p.append(f"  <p class='slide-objective'>{html.escape(scene.objective)}</p>")
+    if getattr(scene, 'hook', None) and scene.hook:
+        p.append(f"  <div class='slide-hook'>")
+        p.append(f"    <span class='hook-label'>Why keep watching?</span>")
+        p.append(f"    <span class='hook-text'>{html.escape(scene.hook)}</span>")
+        p.append(f"  </div>")
+    if getattr(scene, 'payoff', None) and scene.payoff:
+        p.append(f"  <div class='slide-payoff'>")
+        p.append(f"    <span class='payoff-label'>Key takeaway</span>")
+        p.append(f"    <span class='payoff-text'>{html.escape(scene.payoff)}</span>")
+        p.append(f"  </div>")
     p.append(f"  <div class='slide-content'>")
     p.append(f"    <div class='naration'>{html.escape(scene.narration)}</div>")
     p.append(f"    <div class='visual'>")

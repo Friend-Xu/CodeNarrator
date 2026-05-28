@@ -43,6 +43,7 @@ class PipelineState:
     theme: str = "dark-tech"
     branch: Optional[str] = None
     output_dir: str = "output"
+    workspace_dir: str = "workspace"
 
     source_bundle: object = None
     understanding: object = None
@@ -57,6 +58,17 @@ class PipelineState:
     skip_understanding: bool = False
     skip_planning: bool = False
     skip_building: bool = False
+
+    @property
+    def repo_work_dir(self) -> str:
+        repo_name = self.repo_url.rstrip("/").split("/")[-1].replace(".git", "")
+        from pathlib import Path
+        return str(Path(self.workspace_dir) / repo_name)
+
+    @property
+    def repo_output_dir(self) -> str:
+        from pathlib import Path
+        return str(Path(self.repo_work_dir) / self.output_dir)
 
     def record_warning(self, msg: str):
         self.warnings.append(msg)
@@ -144,7 +156,10 @@ class PipelineRunner:
     def _stage_collect(self, state: PipelineState):
         print("[1/5] Collecting source files...")
         collector = SourceCollector()
-        state.source_bundle = collector.collect("github_repo", state.repo_url, branch=state.branch)
+        state.source_bundle = collector.collect(
+            "github_repo", state.repo_url,
+            branch=state.branch, workspace_dir=state.workspace_dir,
+        )
         t = state.stage_times.get("collect", 0)
         n = len(state.source_bundle.files)
         print(f"  Extracted {n} files in {t:.1f}s")
@@ -152,7 +167,7 @@ class PipelineRunner:
     def _stage_understand(self, state: PipelineState):
         print("[2/5] Analyzing repository...")
         analyzer = RepoAnalyzer()
-        state.understanding = analyzer.analyze(state.source_bundle)
+        state.understanding = analyzer.analyze(state.source_bundle, language=state.language)
         t = state.stage_times.get("understand", 0)
         tech = ", ".join(state.understanding.tech_stack) if state.understanding.tech_stack else "unknown"
         print(f"  Understood as: {state.understanding.title}")
@@ -162,7 +177,7 @@ class PipelineRunner:
     def _stage_plan(self, state: PipelineState):
         print("[3/5] Planning chapters...")
         planner = TopicPlanner()
-        state.outline = planner.plan(state.understanding, state.audience)
+        state.outline = planner.plan(state.understanding, state.audience, language=state.language)
         t = state.stage_times.get("plan", 0)
         print(f"  Planned {len(state.outline.chapters)} chapters ({state.outline.target_total_duration}s)")
         for ch in state.outline.chapters:
@@ -173,7 +188,8 @@ class PipelineRunner:
         print("[4/5] Building scenes...")
         builder = SceneBuilder()
         state.scenes = builder.build(
-            state.source_bundle, state.understanding, state.outline, state.audience
+            state.source_bundle, state.understanding, state.outline, state.audience,
+            language=state.language,
         )
         t = state.stage_times.get("build", 0)
         print(f"  Built {len(state.scenes)} scenes")
@@ -210,8 +226,8 @@ class PipelineRunner:
             language=state.language,
             style=style,
         )
-        ir_path = export_ir(ir, output_dir=state.output_dir)
-        html_path = render_html(ir, output_dir=state.output_dir)
+        ir_path = export_ir(ir, output_dir=state.repo_output_dir)
+        html_path = render_html(ir, output_dir=state.repo_output_dir)
         t = state.stage_times.get("assemble", 0)
         print(f"  IR saved: {ir_path}")
         print(f"  HTML saved: {html_path}")

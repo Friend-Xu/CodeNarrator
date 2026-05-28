@@ -159,8 +159,10 @@ class RepoAnalyzer:
     def client(self):
         return self._provider
 
-    def analyze(self, bundle: SourceBundle) -> ProjectUnderstanding:
+    def analyze(self, bundle: SourceBundle, language: str = "zh-CN") -> ProjectUnderstanding:
         base_message = _build_user_message(bundle)
+        if language.startswith("zh"):
+            base_message += "\n\n请用中文回答。所有字段（title、summary、problem、solution、description 等）都用中文输出。"
         user_message = base_message
 
         last_error = None

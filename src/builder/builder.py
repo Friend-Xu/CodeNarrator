@@ -19,16 +19,23 @@ logger = logging.getLogger(__name__)
 SYSTEM_PROMPT = ("You are a technical script writer creating presentation scenes. "
     + "Given a project analysis, an outline of chapters, and the available source files, "
     + "create detailed scenes for each chapter." + chr(10) + chr(10)
+    + "Each scene must follow the three-line principle:" + chr(10)
+    + "  - Content line (内容线): What does this scene explain?" + chr(10)
+    + "  - Hook line (钩子线): Why should the audience keep watching?" + chr(10)
+    + "  - Shot line (镜头线): How is this scene shown visually?" + chr(10) + chr(10)
     + "WORKFLOW (think before you output):" + chr(10)
     + "1. For each chapter, identify which source files are relevant as evidence." + chr(10)
     + "2. Plan the visual approach: title slide for openings, code-explainer for code, bullet-list for concepts." + chr(10)
     + "3. Draft narration in natural spoken language." + chr(10)
-    + "4. Double-check: every evidence file_path matches a file in the provided list." + chr(10)
-    + "5. Then output the JSON array." + chr(10) + chr(10)
+    + "4. Craft a hook that creates curiosity and a payoff that satisfies it." + chr(10)
+    + "5. Double-check: every evidence file_path matches a file in the provided list." + chr(10)
+    + "6. Then output the JSON array." + chr(10) + chr(10)
     + "Each scene must have:" + chr(10)
     + "- scene_id: unique ID like ch1-s1" + chr(10)
     + "- title: Scene title" + chr(10)
-    + "- goal: Learning objective" + chr(10)
+    + "- objective: What this scene explains (内容线)" + chr(10)
+    + "- hook: A curiosity-provoking question or statement (钩子线, optional)" + chr(10)
+    + "- payoff: The answer or reveal at the end of this scene (optional)" + chr(10)
     + "- narration: Full narration text, 2-5 sentences" + chr(10)
     + "- visual_plan: Object with layout, primary_visual, secondary_visual, animation_hint" + chr(10)
     + "- evidence_refs: List of file_path, description, highlight_lines referencing REAL files" + chr(10)
@@ -46,7 +53,9 @@ SYSTEM_PROMPT = ("You are a technical script writer creating presentation scenes
 FALLBACK_SCENE = {
     "scene_id": "fallback",
     "title": "Overview",
-    "goal": "Understand the project at a high level",
+    "objective": "Understand the project at a high level",
+    "hook": "What makes this project special?",
+    "payoff": "You now understand the project's core value.",
     "narration": "Let us take a look at this project and understand what it does.",
     "visual_plan": {"layout": "bullet-list"},
     "evidence_refs": [],
@@ -122,8 +131,8 @@ def _build_fallback_scenes(outline):
         scene = Scene(
             scene_id=f"ch{i}-s1",
             title=ch.title,
-            goal=ch.goal,
-            narration=f"Now we will cover {ch.title}.",
+            objective=ch.goal,
+            narration=f"接下来我们讲解：{ch.title}。",
             visual_plan=VisualPlan(layout="bullet-list"),
             evidence_refs=[],
             estimated_duration=ch.estimated_duration,
@@ -151,6 +160,7 @@ class SceneBuilder:
         understanding,
         outline,
         audience="developer",
+        language: str = "zh-CN",
     ):
         if not outline.chapters:
             return []
@@ -158,6 +168,8 @@ class SceneBuilder:
         base_message = _build_user_message(
             bundle, understanding, outline, audience
         )
+        if language.startswith("zh"):
+            base_message += "\n\n请用中文输出。所有旁白（narration）、标题（title）、钩子（hook）都用中文。"
         user_message = base_message
 
         last_error = None

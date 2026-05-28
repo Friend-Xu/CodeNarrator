@@ -8,16 +8,6 @@ class SourceCollector:
     SUPPORTED_TYPES = {"github_repo"}
 
     def collect(self, source_type: str, url: str, **kwargs) -> SourceBundle:
-        """Collect source files from a given input.
-
-        Args:
-            source_type: One of 'github_repo'
-            url: Source URL
-            **kwargs: Extra args passed to the specific collector
-
-        Returns:
-            SourceBundle with extracted files
-        """
         if source_type not in self.SUPPORTED_TYPES:
             raise ValueError(
                 f"Unsupported source type '{source_type}'. "

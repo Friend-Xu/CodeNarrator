@@ -66,61 +66,65 @@ class AnthropicProvider(LLMProvider):
 
 
 class AgentSDKProvider(LLMProvider):
-    """Claude Agent SDK backend — delegates to Claude Code's agent engine.
+    """Anthropic Messages API via httpx — same protocol as Claude Code.
 
-    Supports Anthropic API directly or via dsv4-cc-proxy-tray for DeepSeek V4.
-    Set ANTHROPIC_BASE_URL=http://localhost:16889 to route through the proxy.
-    """
+    Uses synchronous httpx to /v1/messages, no asyncio event loop issues.
+    Compatible with dsv4-cc-proxy-tray."""
 
     def __init__(self, api_key: Optional[str] = None, model: str = "claude-sonnet-4-6",
                  base_url: str = ""):
-        import os
-        self._api_key = api_key or os.environ.get("ANTHROPIC_API_KEY", "")
+        self._api_key = api_key or ""
         self._model = model
-        self._base_url = base_url or os.environ.get("ANTHROPIC_BASE_URL", "")
+        self._base_url = base_url or ""
 
     @property
     def provider_name(self) -> str:
-        return f"agent_sdk/{self._model}"
+        return f"anthropic_http/{self._model}"
 
     def chat(self, *, messages: list[dict], system: str, max_tokens: int = 4096) -> str:
-        import asyncio
-        from claude_agent_sdk import query, ClaudeAgentOptions
+        import httpx
 
-        user_content = messages[-1]["content"] if messages else ""
-        full_prompt = f"{system}\n\n---\n\n{user_content}"
+        endpoint = f"{self._base_url.rstrip('/')}/v1/messages" if self._base_url else ""
+        if not endpoint:
+            endpoint = "https://api.anthropic.com/v1/messages"
 
-        opts = ClaudeAgentOptions(
-            allowed_tools=[],
-            permission_mode="acceptEdits",
-            max_turns=1,
-        )
-        if self._model:
-            opts.model = self._model
-        if self._base_url:
-            opts.base_url = self._base_url
+        headers = {
+            "Content-Type": "application/json",
+            "anthropic-version": "2023-06-01",
+        }
+        if self._api_key:
+            headers["x-api-key"] = self._api_key
 
-        result_text = ""
+        prompt_chars = sum(
+            len(m.get("content", "")) if isinstance(m.get("content"), str) else 0
+            for m in messages
+        ) + len(system)
+        prompt_kb = prompt_chars / 1024
 
-        async def _run():
-            nonlocal result_text
-            async for msg in query(prompt=full_prompt, options=opts):
-                if hasattr(msg, "result"):
-                    result_text = msg.result
-                    return
-            result_text = ""
+        payload = {
+            "model": self._model,
+            "max_tokens": max_tokens,
+            "system": system,
+            "messages": messages,
+        }
 
+        logger.info(f"LLM request: {prompt_kb:.0f}KB prompt → {endpoint}")
         try:
-            asyncio.run(_run())
-        except RuntimeError as e:
-            if "already running" in str(e):
-                loop = asyncio.new_event_loop()
-                loop.run_until_complete(_run())
-                loop.close()
-            else:
-                raise
-
-        return result_text or "{}"
+            # Bypass system proxy — the base_url is the proxy
+            transport = httpx.HTTPTransport(proxy=None)
+            with httpx.Client(transport=transport) as client:
+                resp = client.post(endpoint, json=payload, headers=headers,
+                                 timeout=httpx.Timeout(120, connect=10))
+                resp.raise_for_status()
+                data = resp.json()
+                text_blocks = [b["text"] for b in data["content"] if b.get("type") == "text"]
+                content = text_blocks[0] if text_blocks else data["content"][0].get("text", "{}")
+                resp_kb = len(resp.content) / 1024
+                logger.info(f"LLM response: {resp_kb:.0f}KB, {len(content)} chars")
+                return content
+        except Exception as e:
+            logger.error(f"Anthropic API call failed: {e}")
+            return "{}"
 
 
 class OllamaProvider(LLMProvider):
@@ -171,24 +175,29 @@ class OllamaProvider(LLMProvider):
 
 
 def create_provider(provider_type: Optional[str] = None, **kwargs) -> LLMProvider:
-    """Factory: create the right provider from config or environment."""
-    import os
+    """Factory: create the right provider from config or environment.
+
+    Calls load_config() on every invocation so hot-reloaded settings take effect.
+    """
+    from src.config import load_config
+
+    cfg = load_config()
 
     if provider_type is None:
-        provider_type = os.environ.get("LLM_PROVIDER", "anthropic")
+        provider_type = cfg.get("llm_provider", "anthropic")
 
     if provider_type == "ollama":
-        model = kwargs.pop("model", None) or os.environ.get("OLLAMA_MODEL", "qwen2.5:7b")
-        base_url = kwargs.pop("base_url", None) or os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
+        model = kwargs.pop("model", None) or cfg.get("ollama_model", "qwen2.5:7b")
+        base_url = kwargs.pop("base_url", None) or cfg.get("ollama_base_url", "http://localhost:11434")
         return OllamaProvider(model=model, base_url=base_url)
     elif provider_type == "anthropic":
         api_key = kwargs.pop("api_key", None)
-        model = kwargs.pop("model", None) or os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-6")
+        model = kwargs.pop("model", None) or cfg.get("model", "claude-sonnet-4-6")
         return AnthropicProvider(api_key=api_key, model=model)
     elif provider_type == "agent_sdk":
-        api_key = kwargs.pop("api_key", None)
-        model = kwargs.pop("model", None) or os.environ.get("AGENT_SDK_MODEL", "claude-sonnet-4-6")
-        base_url = kwargs.pop("base_url", None) or os.environ.get("ANTHROPIC_BASE_URL", "")
+        api_key = kwargs.pop("api_key", None) or cfg.get("api_key", "")
+        model = kwargs.pop("model", None) or cfg.get("model", "claude-sonnet-4-6")
+        base_url = kwargs.pop("base_url", None) or cfg.get("agent_sdk_base_url", "")
         return AgentSDKProvider(api_key=api_key, model=model, base_url=base_url)
     else:
         raise ConfigError(

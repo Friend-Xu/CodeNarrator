@@ -33,7 +33,13 @@ class VisualPlan(BaseModel):
 class Scene(BaseModel):
     scene_id: str = Field(description="Unique scene identifier, e.g. 'scene-01'")
     title: str = Field(description="Scene title shown on screen")
-    goal: str = Field(description="Learning goal for this scene")
+    objective: str = Field(description="What this scene explains (内容线)")
+    hook: Optional[str] = Field(
+        default=None, description="Why the audience should keep watching (钩子线)"
+    )
+    payoff: Optional[str] = Field(
+        default=None, description="What question this scene answers at the end"
+    )
     narration: str = Field(description="Full narration text (spoken + subtitle)")
     visual_plan: VisualPlan = Field(default_factory=VisualPlan)
     evidence_refs: list[EvidenceRef] = Field(default_factory=list)

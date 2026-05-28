@@ -33,164 +33,44 @@ SYSTEM_PROMPT = ("You are a technical educator planning a presentation outline. 
 
 AUDIENCE_TEMPLATES = {
     "developer": [
-        {
-            "title": "What Problem Does This Solve?",
-            "goal": "Understand the problem and motivation",
-            "estimated_duration": 60
-        },
-        {
-            "title": "Architecture Overview",
-            "goal": "Understand the high-level system design",
-            "estimated_duration": 90
-        },
-        {
-            "title": "Core Workflow",
-            "goal": "Follow the main execution path step by step",
-            "estimated_duration": 90
-        },
-        {
-            "title": "Key Implementation Details",
-            "goal": "See interesting code patterns and design decisions",
-            "estimated_duration": 90
-        },
-        {
-            "title": "Tech Stack & Dependencies",
-            "goal": "Know what technologies power this project",
-            "estimated_duration": 45
-        },
-        {
-            "title": "How to Get Started",
-            "goal": "Know how to install, run, and contribute",
-            "estimated_duration": 45
-        },
-        {
-            "title": "Summary & Takeaways",
-            "goal": "Recap key points and next steps",
-            "estimated_duration": 30
-        }
+        {"title": "解决了什么问题", "goal": "了解项目要解决的问题和动机", "estimated_duration": 60},
+        {"title": "架构概览", "goal": "理解整体系统设计", "estimated_duration": 90},
+        {"title": "核心流程", "goal": "逐步追踪主要执行路径", "estimated_duration": 90},
+        {"title": "关键实现细节", "goal": "了解有趣的代码模式和设计决策", "estimated_duration": 90},
+        {"title": "技术栈与依赖", "goal": "了解项目使用的技术", "estimated_duration": 45},
+        {"title": "快速上手", "goal": "了解如何安装、运行和参与贡献", "estimated_duration": 45},
+        {"title": "总结与要点", "goal": "回顾关键内容与后续步骤", "estimated_duration": 30},
     ],
     "beginner": [
-        {
-            "title": "Introduction: What Is This?",
-            "goal": "Understand what this project is at a high level",
-            "estimated_duration": 60
-        },
-        {
-            "title": "Why Was This Built?",
-            "goal": "Understand the problem this project solves",
-            "estimated_duration": 60
-        },
-        {
-            "title": "How It Works (Simplified)",
-            "goal": "Get a simplified mental model",
-            "estimated_duration": 90
-        },
-        {
-            "title": "Key Features",
-            "goal": "Know what the main features are",
-            "estimated_duration": 60
-        },
-        {
-            "title": "Getting Started",
-            "goal": "Know how to try it out",
-            "estimated_duration": 60
-        },
-        {
-            "title": "Summary",
-            "goal": "Recap the main points",
-            "estimated_duration": 30
-        }
+        {"title": "项目介绍", "goal": "从整体上了解这个项目是什么", "estimated_duration": 60},
+        {"title": "为什么开发这个", "goal": "了解项目要解决的问题", "estimated_duration": 60},
+        {"title": "工作原理（简化版）", "goal": "建立简化的心智模型", "estimated_duration": 90},
+        {"title": "核心功能", "goal": "了解主要功能", "estimated_duration": 60},
+        {"title": "快速上手", "goal": "了解如何试用", "estimated_duration": 60},
+        {"title": "总结", "goal": "回顾要点", "estimated_duration": 30},
     ],
     "researcher": [
-        {
-            "title": "Problem Statement",
-            "goal": "Understand the research problem",
-            "estimated_duration": 60
-        },
-        {
-            "title": "Related Work & Context",
-            "goal": "Know what existing approaches exist",
-            "estimated_duration": 60
-        },
-        {
-            "title": "Proposed Approach",
-            "goal": "Understand the novel solution",
-            "estimated_duration": 90
-        },
-        {
-            "title": "Architecture & Design",
-            "goal": "See the system design",
-            "estimated_duration": 90
-        },
-        {
-            "title": "Key Results",
-            "goal": "Understand how well it works",
-            "estimated_duration": 60
-        },
-        {
-            "title": "Limitations & Future Work",
-            "goal": "Know what could be improved",
-            "estimated_duration": 45
-        },
-        {
-            "title": "Conclusion",
-            "goal": "Synthesize key takeaways",
-            "estimated_duration": 30
-        }
+        {"title": "问题定义", "goal": "理解研究问题", "estimated_duration": 60},
+        {"title": "相关工作与背景", "goal": "了解现有方案", "estimated_duration": 60},
+        {"title": "提出的方法", "goal": "理解创新方案", "estimated_duration": 90},
+        {"title": "架构与设计", "goal": "了解系统设计", "estimated_duration": 90},
+        {"title": "关键结果", "goal": "了解效果如何", "estimated_duration": 60},
+        {"title": "局限性与未来工作", "goal": "了解改进方向", "estimated_duration": 45},
+        {"title": "结论", "goal": "总结关键发现", "estimated_duration": 30},
     ],
     "investor": [
-        {
-            "title": "The Problem & Market",
-            "goal": "Understand the market gap",
-            "estimated_duration": 60
-        },
-        {
-            "title": "The Solution",
-            "goal": "Understand what this product does",
-            "estimated_duration": 60
-        },
-        {
-            "title": "How It Works",
-            "goal": "See the technical approach",
-            "estimated_duration": 60
-        },
-        {
-            "title": "Competitive Advantage",
-            "goal": "Know why this is different",
-            "estimated_duration": 45
-        },
-        {
-            "title": "Traction & Adoption",
-            "goal": "See usage metrics and community",
-            "estimated_duration": 45
-        },
-        {
-            "title": "Business Model & Future",
-            "goal": "Understand the growth plan",
-            "estimated_duration": 45
-        }
+        {"title": "问题与市场", "goal": "了解市场空白", "estimated_duration": 60},
+        {"title": "解决方案", "goal": "了解产品做什么", "estimated_duration": 60},
+        {"title": "技术实现", "goal": "了解技术方案", "estimated_duration": 60},
+        {"title": "竞争优势", "goal": "了解差异化优势", "estimated_duration": 45},
+        {"title": "用户与社区", "goal": "了解使用数据和社区规模", "estimated_duration": 45},
+        {"title": "商业模式与未来", "goal": "理解增长计划", "estimated_duration": 45},
     ],
     "product-demo": [
-        {
-            "title": "What We Built",
-            "goal": "Get excited about the product",
-            "estimated_duration": 45
-        },
-        {
-            "title": "Live Demo: Core Features",
-            "goal": "See the product in action",
-            "estimated_duration": 120
-        },
-        {
-            "title": "Under the Hood",
-            "goal": "Quick peek at interesting tech",
-            "estimated_duration": 60
-        },
-        {
-            "title": "What is Next",
-            "goal": "See the roadmap",
-            "estimated_duration": 45
-        }
+        {"title": "产品展示", "goal": "了解我们做了什么", "estimated_duration": 45},
+        {"title": "核心功能演示", "goal": "观看产品实际操作", "estimated_duration": 120},
+        {"title": "技术内幕", "goal": "快速了解有趣的技术点", "estimated_duration": 60},
+        {"title": "未来规划", "goal": "了解路线图", "estimated_duration": 45},
     ]
 }
 
@@ -276,7 +156,7 @@ class TopicPlanner:
     def client(self):
         return self._provider
 
-    def plan(self, understanding, audience="developer"):
+    def plan(self, understanding, audience="developer", language: str = "zh-CN"):
         if audience not in AUDIENCE_TEMPLATES:
             logger.warning(
                 "Unknown audience %s, falling back to developer", audience
@@ -284,6 +164,8 @@ class TopicPlanner:
             audience = "developer"
 
         base_message = _build_user_message(understanding, audience)
+        if language.startswith("zh"):
+            base_message += "\n\n请用中文输出。所有章节标题（title）和描述（goal）都用中文。"
         user_message = base_message
 
         last_error = None

@@ -1,10 +1,12 @@
 """CLI pipeline for AI Technical Presentation Compiler."""
 
+import json
 import sys
 from pathlib import Path
 import click
 from src.pipeline.runner import PipelineRunner, PipelineState
 from src.models.errors import PipelineError, ConfigError
+from src.config import CONFIG_PATH, CONFIG_DIR, load_config, reload_config, save_config
 
 
 @click.group()
@@ -68,6 +70,51 @@ def compile(repo_url, audience, output_dir, branch, language, theme,
         print(f"Warnings ({len(state.warnings)}):")
         for w in state.warnings:
             print(f"  - {w}")
+
+
+# ── Config management ──────────────────────────────────────────────────────
+
+VALID_KEYS = {
+    "llm_provider", "api_key", "model", "agent_sdk_base_url",
+    "ollama_base_url", "ollama_model", "output_dir", "max_retries",
+}
+
+
+@main.group()
+def config():
+    """Manage global config (~/.codenarrator/config.json)."""
+
+
+@config.command("show")
+def config_show():
+    """Print current configuration."""
+    cfg = load_config()
+    print(f"Config file: {CONFIG_PATH}")
+    if not cfg:
+        print("  (no config file found — using defaults)")
+    else:
+        for k, v in cfg.items():
+            if k == "api_key" and v:
+                v = v[:7] + "..." if len(v) > 7 else v
+            print(f"  {k}: {v}")
+
+
+@config.command("set")
+@click.argument("key")
+@click.argument("value")
+def config_set(key, value):
+    """Set a config value (KEY VALUE)."""
+    if key not in VALID_KEYS:
+        click.echo(f"Unknown key: {key}. Valid keys: {', '.join(sorted(VALID_KEYS))}", err=True)
+        raise SystemExit(1)
+
+    cfg = load_config()
+    cfg[key] = value
+    save_config(cfg)
+    reload_config()
+    if key == "api_key":
+        value = value[:7] + "..."
+    click.echo(f"Set {key} = {value}")
 
 
 if __name__ == "__main__":

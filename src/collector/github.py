@@ -75,25 +75,37 @@ def _should_include(file_path: str) -> bool:
 def clone_and_extract(
     repo_url: str,
     branch: str | None = None,
-    target_dir: str | None = None,
+    workspace_dir: str | None = None,
 ) -> SourceBundle:
     repo_name = repo_url.rstrip("/").split("/")[-1].replace(".git", "")
 
-    if target_dir:
-        clone_dir = Path(target_dir) / repo_name
+    if workspace_dir:
+        clone_dir = Path(workspace_dir)
     else:
-        clone_dir = Path(tempfile.mkdtemp()) / repo_name
+        clone_dir = Path("workspace") / repo_name
 
     clone_dir_str = str(clone_dir)
 
-    cmd = ["git", "clone", "--depth", "1", "--single-branch"]
-    if branch:
-        cmd.extend(["--branch", branch])
-    cmd.extend([repo_url, clone_dir_str])
+    if clone_dir.exists():
+        r = subprocess.run(["git", "-C", clone_dir_str, "pull", "--ff-only"],
+                          capture_output=True, text=True)
+        if r.returncode != 0:
+            shutil.rmtree(clone_dir_str, ignore_errors=True)
+        elif branch:
+            subprocess.run(["git", "-C", clone_dir_str, "checkout", branch],
+                          capture_output=True, text=True)
+        else:
+            pass  # up-to-date, reuse
 
-    result = subprocess.run(cmd, capture_output=True, text=True)
-    if result.returncode != 0:
-        raise CollectionError(f"Git clone failed: {result.stderr.strip()}", repo_url=repo_url)
+    if not clone_dir.exists():
+        clone_dir.mkdir(parents=True, exist_ok=True)
+        cmd = ["git", "clone", "--depth", "1", "--single-branch"]
+        if branch:
+            cmd.extend(["--branch", branch])
+        cmd.extend([repo_url, clone_dir_str])
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        if result.returncode != 0:
+            raise CollectionError(f"Git clone failed: {result.stderr.strip()}", repo_url=repo_url)
 
     files: dict[str, str] = {}
     total_size = 0
@@ -138,8 +150,5 @@ def clone_and_extract(
             total_size += file_size
         except Exception:
             continue
-
-    if not target_dir and clone_dir.parent != Path("."):
-        shutil.rmtree(clone_dir.parent, ignore_errors=True)
 
     return SourceBundle(repo_name=repo_name, files=files)

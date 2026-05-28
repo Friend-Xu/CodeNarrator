@@ -124,8 +124,12 @@ def resolve_style(style: Optional[Style] = None, preset: str = "dark-tech") -> S
 
 
 class PresentationIR(BaseModel):
+    schema_version: str = Field(default="1.0", description="IR schema version")
     metadata: Metadata = Field(description="Presentation metadata")
     understanding: ProjectUnderstanding = Field(description="Repo understanding result")
     outline: Outline = Field(description="Presentation chapter outline")
     scenes: list[Scene] = Field(description="All scenes in order")
     style: Style = Field(default_factory=Style)
+    render_plan: Optional[dict] = Field(
+        default=None, description="Render configuration: {target, theme, aspect_ratio, auto_play}"
+    )
