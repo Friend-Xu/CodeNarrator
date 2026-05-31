@@ -17,6 +17,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <meta name="viewport" content="width=1920,height=1080">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/styles/github-dark.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.2/anime.min.js"></script>
 <title>{title}</title>
 <style>
 :root {{
@@ -37,6 +38,20 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 .code-block {{ margin: 30px auto; max-width: 1200px; text-align: left; }}
 .code-block pre {{ padding: 24px 32px; border-radius: var(--radius); background: var(--code-bg); color: var(--code-text); font-family: var(--font-mono, monospace); font-size: 22px; line-height: 1.6; overflow-x: auto; }}
 .code-block code {{ font-family: var(--font-mono, monospace); }}
+.compare-row {{ display: flex; align-items: center; justify-content: center; gap: 30px; margin: 40px 0; }}
+.compare-old {{ background: var(--surface); color: var(--text-secondary); padding: 20px 40px; border-radius: var(--radius); font-size: 24px; border: 1px solid var(--border); }}
+.compare-new {{ background: var(--accent-dim); color: var(--bg); padding: 20px 40px; border-radius: var(--radius); font-size: 24px; font-weight: 700; }}
+.compare-arrow {{ font-size: 32px; color: var(--accent); }}
+.label {{ display: block; font-size: 14px; opacity: 0.7; margin-bottom: 8px; text-transform: uppercase; }}
+.flow-steps {{ display: flex; gap: 20px; justify-content: center; margin: 40px 0; }}
+.flow-node {{ padding: 16px 28px; border-radius: var(--radius); font-size: 22px; border: 2px solid var(--border); }}
+.flow-node.done {{ background: var(--surface); color: var(--text-secondary); border-color: var(--border); }}
+.flow-node.current {{ background: var(--accent-dim); color: var(--bg); border-color: var(--accent); font-weight: 700; }}
+.flow-node.pending {{ background: transparent; color: var(--text-mute, var(--text-secondary)); border-style: dashed; }}
+.hero-num {{ font-size: 96px; font-weight: 900; color: var(--accent); letter-spacing: -2px; line-height: 1.1; }}
+.dim {{ opacity: 0.4; }}
+.highlight {{ background: var(--accent-dim); color: var(--bg); padding: 2px 8px; border-radius: 3px; }}
+.asset-placeholder {{ border: 2px dashed var(--border); border-radius: var(--radius); padding: 40px; margin: 30px auto; max-width: 800px; color: var(--text-secondary); font-size: 20px; text-align: center; }}
 * {{ margin:0; padding:0; box-sizing:border-box; }}
 body {{
   width: 1920px; height: 1080px; overflow: hidden;
