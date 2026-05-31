@@ -1,3 +1,2 @@
-from .runner import PipelineRunner, PipelineState, Stage
-
-__all__ = ["PipelineRunner", "PipelineState", "Stage"]
+"""Pipeline execution engine — run, resume, dry_run modes."""
+from .runner import PipelineState, PipelineRunner, run_pipeline

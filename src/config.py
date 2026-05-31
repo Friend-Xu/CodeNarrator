@@ -5,7 +5,7 @@ from pathlib import Path
 CONFIG_DIR = Path.home() / ".codenarrator"
 CONFIG_PATH = CONFIG_DIR / "config.json"
 
-_config_cache = None
+_config_cache: dict | None = None
 
 
 def load_config() -> dict:
@@ -23,13 +23,13 @@ def load_config() -> dict:
     return _config_cache
 
 
-def reload_config():
+def reload_config() -> None:
     """Clear cache so next load_config() re-reads from disk."""
     global _config_cache
     _config_cache = None
 
 
-def save_config(data: dict):
+def save_config(data: dict) -> None:
     """Write config to disk."""
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     CONFIG_PATH.write_text(json.dumps(data, indent=2, ensure_ascii=False), "utf-8")
@@ -47,7 +47,7 @@ def _get(key: str, env_var: str, default: str) -> str:
     return default
 
 
-# Module-level accessors — evaluated at import time so existing code works.
+# 模块级配置常量（import 时即求值）
 LLM_PROVIDER = _get("llm_provider", "LLM_PROVIDER", "anthropic")
 ANTHROPIC_API_KEY = _get("api_key", "ANTHROPIC_API_KEY", "")
 ANTHROPIC_MODEL = _get("model", "ANTHROPIC_MODEL", "claude-sonnet-4-6")

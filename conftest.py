@@ -1,7 +1,17 @@
-import sys
+"""Shared pytest fixtures."""
+
+import pytest
 from pathlib import Path
 
-# Ensure project root is on sys.path for embedded Python
-_project_root = Path(__file__).parent
-if str(_project_root) not in sys.path:
-    sys.path.insert(0, str(_project_root))
+FIXTURES = Path(__file__).parent / 'tests' / 'fixtures'
+
+@pytest.fixture
+def sample_article() -> str:
+    path = FIXTURES / 'sample_article.md'
+    return path.read_text(encoding='utf-8') if path.exists() else '# Test'
+
+@pytest.fixture
+def tmp_workspace(tmp_path) -> Path:
+    ws = tmp_path / 'test_project'
+    ws.mkdir()
+    return ws

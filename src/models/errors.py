@@ -1,14 +1,13 @@
-"""Pipeline error hierarchy — inspired by n8n's NodeOperationError / NodeApiError pattern.
+"""Pipeline 错误分层 — 借鉴 n8n 的 NodeOperationError 模式。
 
-Each pipeline phase has its own error type, carrying phase-specific context.
-All inherit from PipelineError so callers can catch broadly or specifically.
+每个 pipeline 阶段对应专属错误类型，携带阶段上下文信息。
 """
 
 from typing import Optional
 
 
 class PipelineError(RuntimeError):
-    """Base error for any pipeline phase failure."""
+    """所有 pipeline 阶段失败的基类。"""
     phase: str = "pipeline"
 
     def __init__(self, message: str, cause: Optional[Exception] = None):
@@ -16,18 +15,18 @@ class PipelineError(RuntimeError):
         super().__init__(message)
 
 
-class CollectionError(PipelineError):
-    """Source collection failed (git clone, file extraction, etc.)."""
-    phase = "collection"
+class InputError(PipelineError):
+    """输入规范化失败。"""
+    phase = "input"
 
-    def __init__(self, message: str, repo_url: str = "", cause: Optional[Exception] = None):
-        self.repo_url = repo_url
+    def __init__(self, message: str, source_path: str = "", cause: Optional[Exception] = None):
+        self.source_path = source_path
         super().__init__(message, cause)
 
 
-class UnderstandingError(PipelineError):
-    """LLM-based repo understanding failed after all retries."""
-    phase = "understanding"
+class ScriptError(PipelineError):
+    """口播稿规划失败。"""
+    phase = "script"
 
     def __init__(self, message: str, model: str = "", attempts: int = 0, cause: Optional[Exception] = None):
         self.model = model
@@ -35,36 +34,36 @@ class UnderstandingError(PipelineError):
         super().__init__(message, cause)
 
 
-class PlanningError(PipelineError):
-    """Topic planning failed after all retries."""
-    phase = "planning"
+class SceneError(PipelineError):
+    """分镜构建失败。"""
+    phase = "scene"
 
-    def __init__(self, message: str, audience: str = "", attempts: int = 0, cause: Optional[Exception] = None):
-        self.audience = audience
+    def __init__(self, message: str, chapter_id: str = "", attempts: int = 0, cause: Optional[Exception] = None):
+        self.chapter_id = chapter_id
         self.attempts = attempts
         super().__init__(message, cause)
 
 
-class BuildingError(PipelineError):
-    """Scene building failed after all retries."""
-    phase = "building"
+class ChapterError(PipelineError):
+    """章节网页生成失败。"""
+    phase = "chapter"
 
-    def __init__(self, message: str, chapter_count: int = 0, attempts: int = 0, cause: Optional[Exception] = None):
-        self.chapter_count = chapter_count
-        self.attempts = attempts
+    def __init__(self, message: str, chapter_id: str = "", cause: Optional[Exception] = None):
+        self.chapter_id = chapter_id
         super().__init__(message, cause)
 
 
-class AssemblyError(PipelineError):
-    """IR assembly or validation failed."""
-    phase = "assembly"
+class AudioError(PipelineError):
+    """音频合成失败。"""
+    phase = "audio"
 
-    def __init__(self, message: str, cause: Optional[Exception] = None):
+    def __init__(self, message: str, step_id: str = "", cause: Optional[Exception] = None):
+        self.step_id = step_id
         super().__init__(message, cause)
 
 
 class RenderError(PipelineError):
-    """HTML / output rendering failed."""
+    """渲染导出失败。"""
     phase = "render"
 
     def __init__(self, message: str, output_dir: str = "", cause: Optional[Exception] = None):
@@ -73,7 +72,7 @@ class RenderError(PipelineError):
 
 
 class ConfigError(PipelineError):
-    """Configuration missing or invalid (API key, model, etc.)."""
+    """配置缺失或无效。"""
     phase = "config"
 
     def __init__(self, message: str, key: str = "", cause: Optional[Exception] = None):
