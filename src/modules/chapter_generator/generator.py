@@ -15,6 +15,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=1920,height=1080">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/styles/github-dark.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js"></script>
 <title>{title}</title>
 <style>
 :root {{
@@ -30,7 +32,11 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   --shadow: {shadow};
   --font: {font_family};
   --radius: {radius};
+}}--radius: {radius};
 }}
+.code-block {{ margin: 30px auto; max-width: 1200px; text-align: left; }}
+.code-block pre {{ padding: 24px 32px; border-radius: var(--radius); background: var(--code-bg); color: var(--code-text); font-family: var(--font-mono, monospace); font-size: 22px; line-height: 1.6; overflow-x: auto; }}
+.code-block code {{ font-family: var(--font-mono, monospace); }}
 * {{ margin:0; padding:0; box-sizing:border-box; }}
 body {{
   width: 1920px; height: 1080px; overflow: hidden;
@@ -219,6 +225,13 @@ def generate_chapters(scene_plan_path, workspace_dir, theme="dark-tech"):
 
         steps_data = []
         narrations = []
+        # Title card step (chapter intro)
+        steps_data.append({
+            "html": f'<div class="step-content"><div class="step-title" style="font-size:80px;margin-bottom:30px;">第{ci+1}章</div><div class="step-body" style="font-size:48px;color:var(--accent);">{chapter_title_map.get(ch.chapter_id, "")}</div></div>',
+            "step_id": f"{ch.chapter_id}_title",
+        })
+        narrations.append(chapter_title_map.get(ch.chapter_id, ""))
+
         for step in ch.steps:
             enriched_html = enriched_map.get(step.step_id, "")
             if enriched_html:
@@ -270,6 +283,12 @@ def generate_chapters(scene_plan_path, workspace_dir, theme="dark-tech"):
         )
 
         index_path = str(cd / "index.html")
+        # Inject autoplay support after format
+        if '</script>' in html_content:
+            html_content = html_content.replace(
+                'renderStep(0);',
+                'renderStep(0);var _ap=window.location.search.indexOf("autoplay=1")>=0;if(_ap){var _s=0;setInterval(function(){_s++;if(_s>=steps.length)_s=0;renderStep(_s);},1e4);}'
+            )
         write_text(index_path, html_content)
 
         m = ChapterManifest(

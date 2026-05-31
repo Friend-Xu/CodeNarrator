@@ -7,6 +7,13 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional
 from pathlib import Path
 
+try:
+    from rich.console import Console
+    console = Console()
+    HAS_RICH = True
+except ImportError:
+    HAS_RICH = False
+
 from src.pipeline.state_manager import ProjectStateManager
 
 
