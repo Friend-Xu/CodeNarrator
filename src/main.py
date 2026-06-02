@@ -10,7 +10,7 @@ def cli():
 @cli.command()
 @click.argument('input_path', type=click.Path(exists=True))
 @click.option('--workspace', '-w', default='workspace')
-@click.option('--theme', '-t', default='dark-tech', type=click.Choice(['dark-tech', 'light-minimal', 'academic', 'corporate']))
+@click.option('--theme', '-t', default='gentleman', type=click.Choice(['gentleman', 'apple-minimal', 'dark-tech', 'light-minimal', 'academic', 'corporate']))
 @click.option('--mode', '-m', default='run', type=click.Choice(['run', 'resume', 'dry_run']))
 @click.option('--stage', '-s', 'stages', multiple=True, help='Run specific stages (repeatable)')
 def compile(input_path, workspace, theme, mode, stages):

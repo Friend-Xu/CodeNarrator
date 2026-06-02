@@ -4,7 +4,7 @@ Module 2 of 6: source.md -> script.json + outline.json
 """
 
 from pathlib import Path
-from src.llm.base import LLMProvider
+from src.llm import LLMProvider
 from src.llm.factory import create_provider
 from src.models.script import Script, ScriptSection, NarrationItem
 from src.models.outline import Outline, OutlineChapter, OutlineStep

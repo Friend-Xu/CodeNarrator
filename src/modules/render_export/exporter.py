@@ -40,14 +40,21 @@ def export_video(chapters_dir, output_path, audio_dir=None, mode="playwright",
             page = context.new_page()
 
             for ch_dir in chapter_dirs:
-                html_path = ch_dir / "index.html"
+                html_path = (ch_dir / "index.html").resolve()
                 if not html_path.exists():
                     continue
 
-                page.goto(f"file:///{html_path.as_posix()}")
-                page.wait_for_timeout(500)
+                from urllib.parse import quote
+                file_url = "file:///" + quote(str(html_path).replace("\\", "/"), safe="/:")
+                page.goto(file_url, wait_until="domcontentloaded")
+                try:
+                    page.wait_for_function("() => window.steps && window.steps.length > 0", timeout=5000)
+                except Exception:
+                    pass
+                page.wait_for_timeout(300)
 
                 step_count = page.evaluate("() => window.steps ? window.steps.length : 0")
+                print(f"  {ch_dir.name}: {step_count} JS steps")
                 if step_count == 0:
                     fname = tmpdir / f"step_{len(segments):04d}.png"
                     page.screenshot(path=str(fname))
@@ -74,8 +81,9 @@ def export_video(chapters_dir, output_path, audio_dir=None, mode="playwright",
             print("  No screenshots captured")
             return output_path
 
-        # Build per-segment video+audio clips
+        # Build per-segment video+audio clips with 30ms audio fades
         clip_files = []
+        clips_with_audio = 0
         for idx, (sf, sid) in enumerate(segments):
             dur = step_durations[idx] if idx < len(step_durations) else duration_per_step
             audio_file = audio_map.get(sid, "")
@@ -83,8 +91,10 @@ def export_video(chapters_dir, output_path, audio_dir=None, mode="playwright",
             clip_files.append(str(clip_path))
 
             if audio_file and Path(audio_file).exists():
+                clips_with_audio += 1
                 audio_dur = _get_audio_duration(audio_file)
-                t_val = str(audio_dur) if audio_dur > 0 else str(dur)
+                t_val = audio_dur if audio_dur > 0 else dur
+                fade_out_start = max(t_val - 0.03, 0.01)
                 cmd = [
                     ffmpeg, "-y",
                     "-loop", "1", "-i", sf,
@@ -92,34 +102,59 @@ def export_video(chapters_dir, output_path, audio_dir=None, mode="playwright",
                     "-c:v", "libx264", "-pix_fmt", "yuv420p",
                     "-c:a", "aac", "-b:a", "128k",
                     "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2",
-                    "-t", t_val,
+                    "-af", f"afade=t=in:st=0:d=0.03,afade=t=out:st={fade_out_start:.3f}:d=0.03",
+                    "-t", str(t_val),
                     str(clip_path),
                 ]
             else:
                 cmd = [
                     ffmpeg, "-y",
                     "-loop", "1", "-i", sf,
-                    "-c:v", "libx264", "-t", str(dur),
-                    "-pix_fmt", "yuv420p",
+                    "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "128k",
                     "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2",
+                    "-t", str(dur),
                     str(clip_path),
                 ]
             subprocess.run(cmd, capture_output=True, check=True)
 
-        # Concat all clips
+        # Concat all clips (lossless)
         concat_file = tmpdir / "concat.txt"
         with open(concat_file, "w") as f:
             for cf in clip_files:
                 f.write(f"file '{Path(cf).as_posix()}'\n")
 
+        concat_mp4 = tmpdir / "concat_tmp.mp4"
         cmd = [
             ffmpeg, "-y",
             "-f", "concat", "-safe", "0", "-i", str(concat_file),
             "-c", "copy",
-            str(output_path),
+            str(concat_mp4),
         ]
         subprocess.run(cmd, capture_output=True, check=True)
-        print(f"  Video: {output_path} ({len(segments)} steps, {len(clip_files)} clips)")
+
+        # Generate SRT and burn subtitles (subtitles LAST in filter chain — video-use Hard Rule #1)
+        from src.modules.render_export.subtitles import generate_srt
+        script_json = str(Path(chapters_dir).parent / "planning" / "script.json")
+        srt_path = generate_srt(script_json, str(tmpdir / "master.srt"))
+
+        if srt_path:
+            subtitle_filter = f"subtitles={srt_path.replace(chr(92), '/')}:force_style='FontSize=24,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=2'"
+            cmd = [
+                ffmpeg, "-y",
+                "-i", str(concat_mp4),
+                "-vf", subtitle_filter,
+                "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                "-c:a", "copy",
+                str(output_path),
+            ]
+            subprocess.run(cmd, capture_output=True, check=True)
+        else:
+            import shutil
+            shutil.copy(str(concat_mp4), str(output_path))
+
+        print(f"  Video: {output_path} ({len(segments)} steps, {len(clip_files)} clips, {clips_with_audio} with audio)")
 
     except Exception as e:
         print(f"  Render failed: {e}")

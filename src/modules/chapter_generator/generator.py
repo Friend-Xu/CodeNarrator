@@ -33,7 +33,6 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   --shadow: {shadow};
   --font: {font_family};
   --radius: {radius};
-}}--radius: {radius};
 }}
 .code-block {{ margin: 30px auto; max-width: 1200px; text-align: left; }}
 .code-block pre {{ padding: 24px 32px; border-radius: var(--radius); background: var(--code-bg); color: var(--code-text); font-family: var(--font-mono, monospace); font-size: 22px; line-height: 1.6; overflow-x: auto; }}
@@ -62,25 +61,29 @@ header {{
   padding: 20px 40px;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
   display: flex; justify-content: space-between; align-items: center;
 }}
-header h1 {{ font-size: 24px; color: var(--accent); font-weight: 600; }}
+header h1 {{ font-size: 24px; color: var(--accent); font-weight: 600; letter-spacing: -0.3px; }}
 .chapter-badge {{ font-size: 14px; color: var(--text-secondary); background: var(--bg); padding: 6px 14px; border-radius: var(--radius); border: 1px solid var(--border); }}
 main {{
   flex: 1; display: flex; align-items: center; justify-content: center;
   padding: 60px 80px;
 }}
-.step-content {{ max-width: 1400px; width: 100%; text-align: center; animation: fadeIn 0.4s ease; }}
+.step-content {{ max-width: 1400px; width: 100%; text-align: center; animation: fadeIn 0.5s cubic-bezier(0.16, 1, 0.3, 1); }}
 @keyframes fadeIn {{ from {{ opacity: 0; transform: translateY(10px); }} to {{ opacity: 1; transform: translateY(0); }} }}
 .step-title {{
   font-size: 48px; margin-bottom: 20px; color: var(--accent);
-  font-weight: 700; letter-spacing: 1px;
+  font-weight: 700; letter-spacing: -0.5px;
 }}
 .step-body {{ font-size: 28px; line-height: 1.7; color: var(--text); max-width: 1200px; margin: 0 auto; }}
 footer {{
   padding: 14px 40px;
   border-top: 1px solid var(--border);
   background: var(--surface);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
   display: flex; justify-content: space-between; align-items: center;
   color: var(--text-secondary); font-size: 15px;
 }}
@@ -91,15 +94,15 @@ footer {{
   font-weight: 500; transition: all 0.2s;
   min-width: 90px; text-align: center;
 }}
-.nav-btn:hover {{ background: var(--accent); color: var(--bg); border-color: var(--accent); }}
+.nav-btn:hover {{ background: var(--accent); color: var(--bg); border-color: var(--accent); transform: scale(1.02); }}
 .nav-btn:disabled {{ opacity: 0.3; cursor: default; }}
 .nav-btn:disabled:hover {{ background: var(--surface); color: var(--accent); border-color: var(--border); }}
 .step-indicator {{ display: flex; gap: 6px; align-items: center; }}
 .step-dot {{
   width: 8px; height: 8px; border-radius: 50%;
-  background: var(--border); transition: all 0.2s;
+  background: var(--border); transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }}
-.step-dot.active {{ background: var(--accent); width: 12px; height: 12px; box-shadow: 0 0 8px var(--accent-dim); }}
+.step-dot.active {{ background: var(--accent); width: 12px; height: 12px; box-shadow: 0 0 12px var(--accent-dim), 0 0 24px var(--accent-dim); }}
 #narrationText {{ flex: 1; text-align: center; font-size: 20px; color: var(--text); padding: 0 20px; }}
 .step-counter {{ font-size: 13px; color: var(--text-secondary); }}
 </style>
@@ -174,6 +177,20 @@ THEMES = {
         "border": "#ccfbf1", "shadow": "rgba(8,145,178,0.1)",
         "font_family": "system-ui, sans-serif", "radius": "6px",
     },
+    "gentleman": {
+        "bg": "#FAF8F5", "surface": "#FFFFFF", "text": "#2C2416",
+        "text_secondary": "#8B7E6A", "accent": "#B08D57", "accent_dim": "rgba(176,141,87,0.15)",
+        "code_bg": "#2C2416", "code_text": "#FAF8F5",
+        "border": "#E5E0D5", "shadow": "rgba(44,36,22,0.06)",
+        "font_family": "'Inter', system-ui, -apple-system, sans-serif", "radius": "12px",
+    },
+    "apple-minimal": {
+        "bg": "#F5F5F7", "surface": "#FFFFFF", "text": "#1D1D1F",
+        "text_secondary": "#6E6E73", "accent": "#007AFF", "accent_dim": "rgba(0,122,255,0.12)",
+        "code_bg": "#1D1D1F", "code_text": "#F5F5F7",
+        "border": "#D2D2D7", "shadow": "rgba(0,0,0,0.04)",
+        "font_family": "'Inter', system-ui, -apple-system, sans-serif", "radius": "12px",
+    },
 }
 
 
@@ -242,7 +259,7 @@ def generate_chapters(scene_plan_path, workspace_dir, theme="dark-tech"):
         narrations = []
         # Title card step (chapter intro)
         steps_data.append({
-            "html": f'<div class="step-content"><div class="step-title" style="font-size:80px;margin-bottom:30px;">第{ci+1}章</div><div class="step-body" style="font-size:48px;color:var(--accent);">{chapter_title_map.get(ch.chapter_id, "")}</div></div>',
+            "html": f'<div class="step-content"><div class="step-title" style="font-size:80px;margin-bottom:30px;">第{ci+1}章</div><div class="step-body" style="font-size:48px;color:var(--accent);">{chapter_title_map.get(ch.chapter_id, "")}</div></div>'.replace("</script>", "<\\/script>"),
             "step_id": f"{ch.chapter_id}_title",
         })
         narrations.append(chapter_title_map.get(ch.chapter_id, ""))
@@ -279,12 +296,12 @@ def generate_chapters(scene_plan_path, workspace_dir, theme="dark-tech"):
                     f'{asset_html}'
                     '</div>'
                 )
-            steps_data.append({"html": html_fragment, "step_id": step.step_id})
+            steps_data.append({"html": html_fragment.replace("</script>", "<\\/script>"), "step_id": step.step_id})
             narrations.append(step.title)
 
         dots = "".join(
             f'<span class="step-dot{" active" if i == 0 else ""}"></span>'
-            for i in range(len(ch.steps))
+            for i in range(len(steps_data))
         )
 
         title_text = f"第{ci+1}章：{chapter_title_map.get(ch.chapter_id, ch.theme)}"

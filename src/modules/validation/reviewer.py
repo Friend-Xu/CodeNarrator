@@ -114,3 +114,87 @@ def validate_scene_plan(workspace_dir: str) -> dict:
         "issues": issues,
         "risk_level": risk,
     }
+
+
+def validate_render(video_path: str, expected_duration: float = 0) -> dict:
+    """Post-render self-eval (inspired by video-use). No LLM, no image analysis.
+
+    Checks: duration, audio stream, resolution, frame samples.
+    Returns {passed, checks, issues}.
+    """
+    import subprocess
+    import tempfile
+
+    vp = Path(video_path)
+    checks = []
+    issues = []
+
+    if not vp.exists():
+        return {"passed": False, "checks": [], "issues": ["Video file not found"]}
+
+    ffprobe = "ffprobe"
+    try:
+        # Duration check
+        r = subprocess.run(
+            [ffprobe, "-v", "quiet", "-show_entries", "format=duration", "-of", "csv=p=0", str(vp)],
+            capture_output=True, text=True, timeout=15,
+        )
+        actual_dur = float(r.stdout.strip()) if r.stdout.strip() else 0
+        checks.append(f"duration={actual_dur:.1f}s")
+
+        if expected_duration > 0:
+            deviation = abs(actual_dur - expected_duration) / expected_duration
+            if deviation > 0.05:
+                issues.append(f"Duration mismatch: expected {expected_duration:.1f}s, got {actual_dur:.1f}s ({deviation:.0%})")
+            else:
+                checks.append("duration_ok")
+
+        # Audio stream check
+        r = subprocess.run(
+            [ffprobe, "-v", "quiet", "-select_streams", "a", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(vp)],
+            capture_output=True, text=True, timeout=15,
+        )
+        if "audio" in r.stdout:
+            checks.append("audio_present")
+        else:
+            issues.append("No audio stream")
+
+        # Resolution check
+        r = subprocess.run(
+            [ffprobe, "-v", "quiet", "-select_streams", "v", "-show_entries", "stream=width,height", "-of", "csv=p=0", str(vp)],
+            capture_output=True, text=True, timeout=15,
+        )
+        parts = r.stdout.strip().split(",")
+        if len(parts) == 2:
+            w, h = int(parts[0]), int(parts[1])
+            checks.append(f"resolution={w}x{h}")
+            if w < 1280 or h < 720:
+                issues.append(f"Low resolution: {w}x{h}")
+        else:
+            issues.append("No video stream")
+
+        # Frame sample check (3 points: 10%, 50%, 90%)
+        tmpdir = Path(tempfile.mkdtemp())
+        for pct in [0.1, 0.5, 0.9]:
+            t = actual_dur * pct if actual_dur > 0 else 5
+            sample = tmpdir / f"sample_{int(pct*100)}.png"
+            subprocess.run(
+                ["ffmpeg", "-y", "-ss", str(t), "-i", str(vp), "-vframes", "1", "-q:v", "2", str(sample)],
+                capture_output=True, timeout=15,
+            )
+            if sample.exists() and sample.stat().st_size > 100:
+                checks.append(f"frame_sample_{int(pct*100)}_ok")
+            else:
+                issues.append(f"Frame sample at {int(pct*100)}% failed (empty or black)")
+
+        import shutil
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+    except Exception as e:
+        issues.append(f"Validation error: {e}")
+
+    return {
+        "passed": len(issues) == 0,
+        "checks": checks,
+        "issues": issues,
+    }
