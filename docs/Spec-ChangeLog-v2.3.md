@@ -279,6 +279,228 @@
       状态: ✅ 已登记（M2 Architecture Review） |
 ```
 
+**C-027 Proposal Boundary Rule（AI 输出进入 Proposal 层的门槛——M3 冻结原则）**
+
+```
+现状: 生成点机制不一致——outline/narration 修订走 Proposal；
+      scene/visual/voice 直写资产（AI=Director，Human=Viewer）
+目标: 冻结 Proposal Boundary Rule v1——
+      An AI output must enter the Proposal layer iff:
+      A) it changes Storyboard creative semantics
+         (content choice / expression / visual direction /
+          voice identity / structure organization)
+      AND B) Human can reasonably hold a preference
+         before materialization (A/B options exist).
+      Excluded: format conversion, encoding, timing computation,
+      subtitle segmentation, file generation, render execution.
+      （格式转换/编码/时间计算/字幕切割/文件生成/渲染执行不进入 Proposal）
+      Visual 拆两层：Visual Direction Proposal（创作决策，需 Proposal）
+      vs Visual Artifact Generation（生产，不需 Proposal）
+类型: 边界冻结（M3 Review-01） | 涉及: 方案书 / Runtime-State（M3 落回）
+      | 状态: ✅ 已登记（C-027 Candidate → 用户裁决冻结，M3 落回待 Review-02 粒度定稿）
+```
+
+**C-028 Narration Initial Generation Boundary（初稿是否走 Proposal——已关闭）**
+
+```
+现状: Outline Proposal → write_script() 直写 Script Artifact——
+      用户确认了"讲什么"（outline）但未确认"怎么讲"（narration：
+      叙事顺序/强调点/示例选择/技术深度/解释方式，均属创作语义）
+目标: ✅ Closed（M3 Review-02 裁决）——
+      冻结句: Initial generation may bypass Proposal when a validated
+      correction path exists.
+      （初稿生成可绕过 Proposal，当且仅当存在已验证的修订路径）
+      依据三因素判别：Creative Ownership 高 / Irreversibility 中 /
+      Correction Cost 低（A-007 修订流已存在）→ system_default + 后置确认
+类型: 待决登记（M3 Review-01） | 涉及: Runtime-State / UI-Interaction
+      | 状态: ✅ Closed（M3 Review-02，2026-08-03） |
+```
+
+**C-029 Decision Visibility Policy v1（Proposal 展示三态——M3 冻结）**
+
+```
+现状: Proposal 展示未分级——所有决策同等打断用户；
+      100 个 Storyboard Unit 逐个确认 = Proposal 地狱
+目标: 冻结三态（避免 "Silent" 措辞——Silent 易被理解为用户不知情）——
+      Execution Only:      纯生产行为，无创作决策（subtitle 切割 / TTS
+                           渲染 / mp4 编码），不产生决策记录
+      System Applied:      系统依据默认规则执行，有记录、可查、可修订
+                           （如 voice identity 默认 zh-CN-Xiaoxiao）
+      User Review Required: 必须人工确认（Decision Risk 规则触发）
+      Trigger Rule 冻结：禁止 AI confidence 触发（C-020 教训——
+      confidence 回答"模型多确定"，不是"用户是否应拥有决策权"）。
+      Decision Risk Rule（规则非评分）:
+      IF Creative Ownership = High AND (Irreversibility = High
+      OR Correction Path = Missing) THEN User Review Required
+      Review Queue 只是 Projection：Proposal 仍属 Session Runtime
+      （C-021），队列是只读投影（同 Quality Projection），不建第二事实源
+类型: 边界冻结（M3 Review-02） | 涉及: UI-Interaction / Runtime-State
+      | 状态: ✅ 已登记（M3 Review-02.2 定稿中） |
+```
+
+**C-030 decision_origin（决策来源记录——M3 冻结）**
+
+```
+现状: 决策来源无记录——system_default 应用与 human 确认不可区分，
+      无法回答"这个值谁决定的"
+目标: 字段名 decision_origin（不用 decision_source，避免与
+      generated_from 的"资产来源"语义混淆）：
+      Proposal 承载 { decision_origin: "human" | "system_default" | "rule" }
+      Artifact 不增加核心字段（防 C-010 污染），仅经
+      generated_from.proposal_id 回溯决策记录
+      禁止 "AI accepted" 措辞——Human Authority 是唯一决策者，
+      system_default 是用户授权的默认规则执行
+类型: 边界冻结（M3 Review-02） | 涉及: Runtime-State §5.1 / UI-Interaction
+      | 状态: ✅ 已登记（M3 实现时落回） |
+```
+
+**C-031 Review-02 Decision Matrix v1.1（M3 Design Baseline）**
+
+```
+现状: 生成点机制不一致（outline/narration 修订有 Proposal，
+      scene/visual/voice 直写或固定默认），粒度政策缺失
+目标: 冻结矩阵（M3 Design Baseline）——
+      | Dimension            | Decision Level  | Default           | Override              | Recovery            |
+      |----------------------|-----------------|-------------------|-----------------------|---------------------|
+      | Outline              | Project         | Human selection   | Structure change      | Proposal            |
+      | Narration Initial    | Unit            | System default    | User revision         | A-007               |
+      | Narration Revision   | Element         | Human Proposal    | Intent change         | A-007               |
+      | Scene                | Unit            | Human Batch Review| Scene change          | Scene Revision（M3） |
+      | Visual Direction     | Project + Unit  | System default    | Style deviation       | Visual Proposal     |
+      | Visual Generation    | Execution       | System            | N/A                   | Regenerate          |
+      | Voice Identity       | Project         | System default    | Brand/persona change  | Voice Proposal      |
+      | Voice Expression     | Unit            | System default    | Emotion override      | Voice Override      |
+      | Voice Rendering      | Execution       | System            | N/A                   | Regenerate          |
+      Scene 冻结表述: Scene is Unit-level decision until Scene
+      Revision Capability exists.（不提前承诺异常化——场景影响链
+      scene→visual→asset→render→final 长于 narration）
+类型: 设计基线（M3 Review-02） | 涉及: Runtime-State / UI-Interaction
+      | 状态: ✅ 已登记（M3 Design Baseline） |
+```
+
+**C-032 Correction Capability Contract v1（修订路径最低标准——M3 冻结）**
+
+```
+现状: "Correction Path Exists" 无定义——Trigger Rule 关键变量会漂移；
+      场景无修订路径却难以论证为何必须 Human Review
+目标: 冻结——
+      A generation point may bypass upfront Human Review only when:
+      1. The decision is eligible for System Applied under Decision Matrix;
+      2. A Correction Path Exists.
+      Correction Path Exists requires:
+      R1 Targetable — 可精确定位（artifact + 定位键 + 字段）
+      R2 Candidate — 用户意图驱动的候选变更；单候选 + old/new 对照即可，
+         不要求多候选（Correction Candidate 是修复已存在决策，非探索方向）
+      R3 Two-phase — 遵循 Proposal → Apply 生命周期（C-021）
+      R4 Propagation — 依赖失效与重生成计划保持正确（单跳语义）
+      R5 Reviewable — 应用前用户能理解变更影响（narration: 文本 diff /
+         scene: 结构 diff / voice: 参数 diff——不一定是视觉 preview）
+      Missing any requirement keeps the generation point under
+      Human Review Required.
+      定位: Correction Path Exists 是 System Applied 的必要条件，不是
+      充分条件——完整判定三层：
+      C-027（什么进入决策体系）→ Decision Matrix（默认谁拥有决策）
+      → Correction Contract（何时可降低前置确认）
+类型: 边界冻结（M3 Review-02.2） | 涉及: Runtime-State / UI-Interaction
+      | 状态: ✅ 已冻结（用户裁决 2026-08-03） |
+```
+
+**C-033 Decision Risk Separation（决策风险分离——M3 冻结）**
+
+```
+现状: "是否人工介入"与"这次变化多大"易混为一个运行时评分问题——
+      三因素若参与运行时计算会变成伪权威（confidence/score/ranking）
+目标: 冻结——
+      Decision Risk v1 = Static Decision Policy + Dynamic Change Significance
+      1. Creative Ownership / Irreversibility / Correction Capability
+         属于设计期决策矩阵（决定默认决策所有权），不参与运行时计算
+      2. Runtime escalation 唯一依据为 Change Significance
+      3. Change Significance 使用确定性结构 diff（输入仅限 artifact fields /
+         proposal payload / dependency metadata；禁止 prompt / LLM 解释 /
+         confidence / quality score / ranking）
+      4. Significance 为离散枚举（high | medium | low），不是连续评分
+      5. Decision ownership 不可由 Change Significance 改变
+         （diff 大不能创造 Proposal；diff 小不能降级 Human Review——
+         默认所有权只由 Decision Matrix 决定）
+      6. Correction Capability 是 System Applied 的必要条件，不是自动授权
+      升级规则（System Applied 默认下）:
+      low → apply + record（decision_origin=system_default）
+      medium → apply + reviewable notification（批量浏览）
+      high → suspend + User Review Required
+      纯函数: classify_change(old, new) -> "high"|"medium"|"low"
+类型: 边界冻结（M3 Review-02.2） | 涉及: Runtime-State / UI-Interaction
+      | 状态: ✅ 已冻结（用户裁决 2026-08-03） |
+```
+
+**C-034 Proposal Review Projection Boundary（Batch Review 投影边界——M3 冻结）**
+
+```
+现状: Batch Review / Review Queue / System Applied History 易被误建为
+      Runtime Entity（BatchReviewState/Status/Flow → 重新造 Workflow）
+目标: 冻结——
+      Batch Review is a projection, not a Runtime Entity.
+      Proposal remains the only decision container.
+      Review Queue:
+      - derives from Proposal state（proposed + execution_policy）
+      - has no lifecycle / no persistence authority
+      Batch operation:
+      - executes multiple Proposal applies（N 次 apply()）
+      - does not introduce atomic batch transaction
+        （100 个 Unit 第 37 失败 → 1-36 accepted / 37 pending / 38+ 可用）
+      Proposal 字段模型（C-033 补充）:
+      decision_origin: human | system_default | rule
+      significance: high | medium | low（描述变化大小，不承担状态机职责）
+      execution_policy: auto_apply | require_review（流程状态）
+      status: proposed | accepted | rejected
+      Runtime Event 分级:
+      high + require_review → ReviewRequested
+      medium → ReviewSuggested（非阻塞，批量浏览）
+      low + auto_apply → 无事件
+类型: 边界冻结（M3 Review-02.3） | 涉及: Runtime-State / UI-Interaction
+      | 状态: ✅ 已冻结（用户裁决 2026-08-03） |
+```
+
+**C-035 Decision Provenance Log（决策溯源日志——M3 冻结）**
+
+```
+现状: system_default 应用无历史记录——用户无法回答"为什么 voice
+      现在是这个"；artifact version history 只记录"v3 created"，
+      不记录"系统默认应用还是用户选择"（违反 C-029: system_default
+      applied ≠ AI accepted）
+目标: 冻结——
+      Accepted system_default decisions must retain provenance.
+      存储: session/decision_log.jsonl（append-only，天然适合决策历史）
+      条目: {id, proposal?: proposal_id, artifact?, version?,
+            origin: human|system_default|rule, action, ts}
+            proposal 可选——system_default 初稿类（write_script 等
+            无 proposal 的生成）以 artifact+version 定位
+      定位:
+      - 不参与恢复状态（非 Recovery source）
+      - 不作为 Artifact Source
+      - 不产生第二事实源
+      - 只是 provenance ledger（解释自动决策 + 支持用户收回决策权）
+      Artifact Provenance Boundary（补充，Review-02.3）:
+      1. Artifact does not store decision_origin, significance,
+         or review metadata.（C-010 外壳保持零字段）
+      2. generated_from 只承担来源回溯（依赖边 [{artifact, version}] 不变）；
+         proposal_id 可选引用——有 Proposal 的决策经其回溯，
+         无 Proposal 的生成（system_default 初稿类如 write_script）
+         不制造虚 Proposal，来源记录以 artifact+version 定位 decision_log
+      3. Decision provenance is resolved through derived query layer
+         （决策服务显式查询：decision_service.get_origin(artifact_id, version)；
+         不提供 store.read_with_origin()——该 API 暗示 origin 是资产字段）
+      4. MCP/UI 需要决策上下文时必须显式查询 provenance service
+      5. Provenance lookup failure must not affect artifact validity
+      查询模型:
+      Artifact Version → generated_from（source record）+ provenance
+      lookup → Decision Log → Proposal(optional)
+      Provenance Referential Integrity（双向，逻辑约束非 DB FK，测试断言）:
+      每条 artifact.generated_from.proposal_id 在 decision_log 恰有一条；
+      每条已应用决策记录可定位其产物 artifact version
+类型: 边界冻结（M3 Review-02.3） | 涉及: Runtime-State / UI-Interaction
+      | 状态: ✅ 已冻结（用户裁决 2026-08-03） |
+```
+
 ## 三、销账规则
 
 - 每项落回对应文档后，状态改为"已同步"并注明落回位置
