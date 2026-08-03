@@ -126,9 +126,12 @@ draft | approved
 | script | `script.json` | 章节 + 步（narration/purpose/visual_hint/duration/step.status） | 外壳 + 步级（content 内） |
 | scene | `scenes/scene_<step_id>.json` | Scene IR（tagged union + references） | 外壳 |
 | preview | `previews/preview_<step_id>.html` | 渲染产物 | 外壳 |
+| audio | `audio/audio_<step_id>.mp3` | voice/path/expected-actual duration/boundaries（M2 正式化，F-01） | 外壳 |
+| subtitle | `subtitles/subtitle_<step_id>.srt` | text + timing（M2 正式化，F-01） | 外壳 |
 | final | `final.mp4` 等 | 成片产物 | 外壳 |
 
-派生产物（audio/subtitle）：`audio_<step_id>.mp3` / `subtitle_<step_id>.srt`，依赖 script 对应步；**步内容的 audio 字段是派生资产指针（artifact_id，不带版本——版本由派生资产外壳的 generated_from 决定，C-006）**。
+- **audio/subtitle generated_from（M2，C-026）**：audio ← script 对应步；subtitle ← **audio 对应步**（字幕 timing 来自 TTS 边界；script 文本是语义来源，不是生成依赖——generated_from 记录生成依赖而非所有语义来源）
+- **步内容的 audio 字段是派生资产指针（artifact_id，不带版本——版本由派生资产外壳的 generated_from 决定，C-006）**
 
 ### 2.2 命名约定
 
@@ -141,7 +144,10 @@ versions/<name>_v<N>.json
 ### 2.3 固定类型依赖图
 
 - **固定类型依赖图**（A-006）：类型间关系固定，实例间多对多（一个素材可被多场景引用、一个知识可影响多步）
-- **固定类型依赖图 = 主生成链 ≠ 完整引用图**（C-002）：主生成链 material→knowledge→outline→script→scene→{audio,subtitle}→render；scene 还引用 asset（非生成链引用）
+- **固定类型依赖图 = 主生成链 ≠ 完整引用图**（C-002/C-026）：主生成链
+  `material→knowledge→outline→script→{scene, audio→subtitle}→render`；
+  script → scene 与 script → audio 并行（互不依赖）；subtitle 链式依赖
+  audio（C-026，非平行）；scene 还引用 asset（非生成链引用）
 - **非资产依赖**（template / design_token，renderer 私有配置）不在依赖图中：变更 → 重渲染而非失效传播（资产状态不变）
 - 声明式依赖边（generated_from / reference），命名约定即依赖声明
 - 不实现：任意 DAG 编辑、图搜索影响分析
@@ -399,9 +405,11 @@ workspace/<project>/
 ├── material.json / knowledge.json / outline.json / script.json   # 当前指针
 ├── scenes/          # scene_<step_id>.json
 ├── previews/        # preview_<step_id>.html
+├── audio/           # audio_<step_id>.mp3（媒体文件，M2）
+├── subtitles/       # subtitle_<step_id>.srt（M2）
 ├── assets/          # 素材文件（human 上传 / 示意产物）
 ├── versions/        # <name>_v<N>.json（不可变历史）
-├── session/         # snapshot.json
+├── session/         # snapshot.json + material_requests.json
 ├── quality/         # current.json + archive/
 ├── stale_index.json # 派生缓存（可删除重建）
 └── design_token.json
