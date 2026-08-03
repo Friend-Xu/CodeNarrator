@@ -77,7 +77,7 @@ def test_approval_transaction_two_phase(tmp_path, monkeypatch):
 def test_revision_without_propose_rejected(tmp_path, monkeypatch):
     monkeypatch.setattr(srv, "_workspace_dir", str(tmp_path / "ws"))
     r = json.loads(srv.apply_revision("rev_narration_n_001"))
-    assert not r["ok"] and "先 propose" in r["error"]
+    assert not r["ok"] and "未知提案" in r["error"]
 
 
 def test_rewrite_candidate_then_propose_merges(tmp_path, monkeypatch):
@@ -99,13 +99,13 @@ def test_rewrite_candidate_then_propose_merges(tmp_path, monkeypatch):
     assert "模板模式" in r["warning"]
     assert srv._store().current_version("script") == 1  # 候选不落盘
 
-    # propose 自动合并候选（契约校验通过，target 结构化）
+    # propose 自动合并候选（契约校验通过，target 结构化，payload 承载）
     prop = json.loads(srv.propose_revision("n_001", "narration",
                                           r["candidate"]["new_value"]))
     assert prop["need_user_confirm"]
     assert prop["target"] == {"artifact_id": "script", "step_id": "n_001",
                               "field": "narration"}
-    assert prop["candidate"]["old_value"] == prop["candidate"]["new_value"]
+    assert prop["payload"]["old_value"] == prop["payload"]["new_value"]
     assert prop["validation"]["source_constraint"] == "checked"
 
     r = json.loads(srv.apply_revision(prop["proposal_id"]))

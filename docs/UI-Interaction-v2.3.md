@@ -203,7 +203,8 @@ Change Preview（影响范围投影：该步 scene/audio/subtitle…）
 ```
 
 - 输入是**修订请求**，不是编辑框；浮层不持久化为对话
-- **候选生成（A-007）**：意图 → LLM 只产候选（不落盘），随 Proposal 展示 old/new 对照与 validation 结果；候选不携带模型内部评价（无 confidence / ai_reason）
+- **候选生成（A-007）**：意图 → LLM 只产候选（不落盘），随 Proposal 展示 old/new 对照与 validation 结果；提案不携带模型内部评价（无 confidence / ai_reason）
+- **ProposalCard 禁止项**（C-018/C-020/C-022）：不显示 AI 评分 / confidence / ranking / 推荐指数——只显示候选内容、来源、影响范围、确认按钮
 - **禁止项**（防止架构破坏的快捷路径）：
   - 禁止将用户输入直接写入 Artifact content
   - 禁止将 LLM 输出直接替换当前版本
@@ -280,7 +281,7 @@ MaterialRequestCard
 | 段 | 内容 |
 |----|------|
 | Purpose | 修改确认前展示影响范围（Change Preview，Workflow 4.3） |
-| Input | Impact Set（3.4 计算：受影响资产清单 + 再生成范围）+ candidate（old/new 对照 + validation 结果，A-007） |
+| Input | Impact Set（3.4 计算：受影响资产清单 + 再生成范围）+ payload（old/new 对照 + validation 结果，A-007/C-022） |
 | Display | 受影响资产列表、范围（step/chapter/document）+ 候选对照（old → new）与 validation 徽章（pass / warn / checked） |
 | Allowed | 确认 / 取消 / 重新生成候选 |
 | Forbidden | 修改影响集（只读投影） |
@@ -416,14 +417,14 @@ MaterialRequestCard
 ```
 
 ```json
-// Runtime 视图（Proposal 会话态，A-007）
+// Runtime 视图（Proposal 会话态，A-007/C-022）
 {
   "proposal_id": "p_123",
   "type": "revision",
   "target": { "artifact_id": "script", "step_id": "n_003", "field": "narration" },
   "change_summary": "narration 改写：更像 YouTube 风格",
   "impact_set": ["scene_003", "audio_003", "subtitle_003"],
-  "candidate": { "old_value": "…", "new_value": "…" },
+  "payload": { "old_value": "…", "new_value": "…" },
   "validation": {
     "entity_integrity": "pass", "numeric_integrity": "pass",
     "length_check": "pass", "style_check": "warn",

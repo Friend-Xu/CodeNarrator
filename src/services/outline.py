@@ -15,26 +15,35 @@ STRATEGIES = [
 
 
 def propose_outlines(store: ArtifactStore, llm=None, target_sec: int = 300) -> list[dict]:
-    """知识 → 3 版大纲提案（每个生成 outline.json 独立版本？不——提案是会话态）。
+    """知识 → 3 版 Creation Proposal（P3 Step 2：候选实体化为 Proposal）。
 
-    M1 决策（Runtime 5.2）：Proposal 会话内存在，不落资产。spike 演示返回 3 版，
-    UI 以 ProposalCard 呈现；选中后写入 outline.json。
+    会话态承载（ProposalService.create），不落资产；选中 = accept Creation
+    Proposal（accept_outline_proposal → apply_outline）。payload = 审批载体
+    （C-022），不叫 candidate。
     """
     knowledge = store.read("knowledge")
     if not knowledge:
         raise RuntimeError("knowledge 不存在，先 collect")
 
-    outlines = []
+    proposals = []
     for idx, (name, note) in enumerate(STRATEGIES):
         chapters = _build_chapters(knowledge["content"], name, note, target_sec, idx + 1)
-        outlines.append({
-            "version_label": f"方案 {chr(65 + idx)}",
-            "strategy": name,
-            "note": note,
-            "outline": Outline(title=knowledge["content"]["title"],
-                               total_duration_sec=target_sec, chapters=chapters).model_dump(),
+        proposals.append({
+            "proposal_id": f"cr_outline_{idx:03d}",
+            "type": "creation",
+            "target": {"artifact_id": "outline"},
+            "change_summary": f"大纲提案：{name}",
+            "impact_set": ["script"],
+            "payload": {
+                "version_label": f"方案 {chr(65 + idx)}",
+                "strategy": name,
+                "note": note,
+                "outline": Outline(title=knowledge["content"]["title"],
+                                   total_duration_sec=target_sec,
+                                   chapters=chapters).model_dump(),
+            },
         })
-    return outlines
+    return proposals
 
 
 def _build_chapters(knowledge: dict, strategy: str, note: str, target_sec: int, idx: int) -> list[OutlineChapter]:
@@ -57,8 +66,11 @@ def _build_chapters(knowledge: dict, strategy: str, note: str, target_sec: int, 
             for i in range(n)]
 
 
-def select_outline(store: ArtifactStore, outline: dict) -> int:
-    """用户确认大纲 → outline.json（Proposal 确认后的落盘）。"""
-    return store.write("outline", outline,
+def apply_outline(store: ArtifactStore, payload: dict) -> int:
+    """Accept Creation Proposal 的副作用：outline 资产创建（知识 → outline v1）。
+
+    阶段边界保持：accept outline ≠ generate script（Approval 不是 Pipeline Trigger）。
+    """
+    return store.write("outline", payload["outline"],
                        generated_from=[{"artifact": "knowledge",
                                         "version": store.current_version("knowledge")}])

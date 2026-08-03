@@ -48,7 +48,7 @@ def _proposal(**over):
     base = dict(proposal_id="rev_narration_n_002", type="revision",
                 target=dict(artifact_id="script", step_id="n_002", field="narration"),
                 change_summary="narration 改写: x", impact_set=["scene", "audio", "subtitle"],
-                candidate=dict(old_value="old", new_value="new"),
+                payload=dict(old_value="old", new_value="new"),
                 validation=VALIDATION_OK)
     base.update(over)
     return base
@@ -61,16 +61,16 @@ def test_proposal_contract_shape():
     prop = RevisionProposal.model_validate(_proposal())
     d = prop.model_dump()
     assert d["target"] == {"artifact_id": "script", "step_id": "n_002", "field": "narration"}
-    assert d["candidate"] == {"old_value": "old", "new_value": "new"}
+    assert d["payload"] == {"old_value": "old", "new_value": "new"}  # C-022：payload 非 candidate
     assert d["validation"]["source_constraint"] == "checked"
     assert d["status"] == "proposed"
 
 
-def test_proposal_candidate_optional():
-    # 无候选（如直接修订值）也应合法；candidate/validation 是 A-007 附带
+def test_proposal_payload_optional():
+    # 无 payload（如直接修订值）也应合法；payload/validation 是 A-007 附带
     prop = RevisionProposal.model_validate(
-        {k: v for k, v in _proposal().items() if k not in ("candidate", "validation")})
-    assert prop.candidate is None and prop.validation is None
+        {k: v for k, v in _proposal().items() if k not in ("payload", "validation")})
+    assert prop.payload is None and prop.validation is None
 
 
 def test_validation_extra_forbid_rejects_model_internal_judgement():

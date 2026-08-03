@@ -197,7 +197,9 @@ M2+：出现 多候选比较 / A/B 选择 / 候选池 / 自动排序 时升级�
 
 1. ✅ P1 素材三动作（resolve_material_request 暴露 + GUI 消费 F 节契约 + approve_step 接线，G-01/G-02）— 已完成（2026-08-03，见 Implementation-Alignment C-016/C-017）
 2. ✅ P2 新建项目 + 项目切换（Project Lifecycle Entry，G 无对应——Application Shell 补齐；见 Implementation-Alignment C-019/C-020）
-3. ⏳ P3 Outline 批准流（Creation/Revision Proposal 共享 UI 评估，G-05）
+3. ✅ P3 Proposal Flow Alignment（Creation/Revision 共享 Proposal 实体、select_outline = accept Creation Proposal、G-06 恢复投影、C-021/C-022 登记；见 docs/Proposal-Flow-Audit.md）
+
+**RC 前收尾清单全部完成——M1 进入 Release Candidate 评估阶段。**
 
 ### 延期项（标注，不进 RC 判定）
 

@@ -113,6 +113,8 @@ class RevisionValidation(BaseModel):
 
 
 class RevisionCandidate(BaseModel):
+    """生成阶段候选（C-018：Candidate ≠ Proposal）——rewrite 工具输出，不随提案承载。"""
+
     model_config = ConfigDict(extra="forbid")
 
     old_value: str
@@ -128,6 +130,12 @@ class RevisionTarget(BaseModel):
 
 
 class RevisionProposal(BaseModel):
+    """Proposal 统一模型（C-021/C-022）：creation/revision 共用。
+
+    payload = 审批载体内容（creation: 大纲内容；revision: {old_value, new_value}），
+    不叫 candidate（防 candidate.status 式污染）；validation 为同级约束检查结果。
+    """
+
     model_config = ConfigDict(extra="forbid")
 
     proposal_id: str
@@ -135,6 +143,6 @@ class RevisionProposal(BaseModel):
     target: RevisionTarget
     change_summary: str
     impact_set: list[str] = Field(default_factory=list)
-    candidate: RevisionCandidate | None = None
+    payload: dict | None = None
     validation: RevisionValidation | None = None
     status: Literal["created", "proposed", "accepted", "rejected", "discarded"] = "proposed"

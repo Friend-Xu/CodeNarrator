@@ -11,22 +11,27 @@ def _store_with_outline(tmp_path):
     p = tmp_path / "a.md"
     p.write_text("# 权限模式\n\n六种模式控制 Agent 访问。", encoding="utf-8")
     materialize.collect(str(p), store)
-    outlines = outline.propose_outlines(store, target_sec=180)
-    outline.select_outline(store, outlines[0]["outline"])
-    return store, outlines
+    from src.services.proposal import ProposalService, accept_outline_proposal
+    proposals = outline.propose_outlines(store, target_sec=180)
+    svc = ProposalService(str(store.root))
+    for pr in proposals:
+        svc.create(pr)
+    accept_outline_proposal(store, svc, proposals[0]["proposal_id"])
+    return store, proposals
 
 
 def test_propose_three_versions(tmp_path):
-    store, outlines = _store_with_outline(tmp_path)
-    assert len(outlines) == 3
-    assert [o["version_label"] for o in outlines] == ["方案 A", "方案 B", "方案 C"]
+    store, proposals = _store_with_outline(tmp_path)
+    assert len(proposals) == 3
+    assert [p["payload"]["version_label"] for p in proposals] == ["方案 A", "方案 B", "方案 C"]
+    assert all(p["type"] == "creation" for p in proposals)
     # 时长守恒：各版总时长 = 目标时长
-    for o in outlines:
-        assert sum(c["duration_sec"] for c in o["outline"]["chapters"]) == 180
+    for p in proposals:
+        assert sum(c["duration_sec"] for c in p["payload"]["outline"]["chapters"]) == 180
 
 
 def test_select_outline_links_knowledge_version(tmp_path):
-    store, outlines = _store_with_outline(tmp_path)
+    store, _ = _store_with_outline(tmp_path)
     oc = store.read("outline")
     assert oc["generated_from"][0]["artifact"] == "knowledge"
     assert oc["generated_from"][0]["version"] == 1

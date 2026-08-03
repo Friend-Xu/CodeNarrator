@@ -23,8 +23,12 @@ def _store_with_script(tmp_path):
     p = tmp_path / "a.md"
     p.write_text("# 权限模式\n\n六种模式控制 Agent 访问。", encoding="utf-8")
     materialize.collect(str(p), store)
-    outlines = outline.propose_outlines(store, target_sec=120)
-    outline.select_outline(store, outlines[0]["outline"])
+    from src.services.proposal import ProposalService, accept_outline_proposal
+    proposals = outline.propose_outlines(store, target_sec=120)
+    svc = ProposalService(str(store.root))
+    for pr in proposals:
+        svc.create(pr)
+    accept_outline_proposal(store, svc, proposals[0]["proposal_id"])
     script.write_script(store)
     return store
 

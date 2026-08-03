@@ -179,6 +179,36 @@
 类型: 词表统一 | 涉及: Runtime-State 5.5 / UI-Interaction 6.4 | 状态: ✅ 已登记（M1-Freeze-Audit D 节）
 ```
 
+**C-021 Proposal Session Ownership Boundary（归属边界，非持久化）**
+
+```
+现状: Proposal 被定义为 Runtime Entity；M1 Revision Flow 使用进程内
+      pending 保存；Creation Flow 尚未经过 Proposal 生命周期
+目标: 冻结 Proposal 所属边界——
+      1. Proposal 不属于 Artifact Storage
+      2. Proposal 生命周期由 Session Runtime 管理
+      3. pending_proposals 作为 Session Snapshot 恢复字段
+      4. M1 不建立独立 Proposal Store（避免双源）
+      5. M2+ 如需要学习/审计，再定义 Proposal Archive
+      命名核心是"Proposal 属于谁管理"，不是"必须持久化"
+类型: 边界澄清 | 涉及: Runtime-State 5.1 / 5.4 / UI-Interaction 5.2 |
+      状态: ✅ 已登记（Proposal-Flow-Audit，P3）
+```
+
+**C-022 Proposal Payload Naming（candidate → payload 统一）**
+
+```
+现状: A-007 冻结 Revision Proposal 携带 candidate{old_value, new_value}；
+      C-018 已冻结 Candidate ≠ Proposal（生成态 vs 决策态）
+目标: Proposal 内部审批载体统一命名 payload（不叫 candidate）——
+      防 proposal.candidate.status 式污染（候选对象被当作有生命周期的
+      实体挂在提案上）。Creation payload = 大纲内容；Revision payload =
+      {old_value, new_value}；validation 保持同级字段（约束检查结果，
+      非审批内容）。影响未来 Scene/Voice/Visual Proposal
+类型: 命名统一 | 涉及: Runtime-State 5.1 / UI-Interaction 5.1+6.4 |
+      状态: ✅ 已登记（Proposal-Flow-Audit，P3）
+```
+
 ## 三、销账规则
 
 - 每项落回对应文档后，状态改为"已同步"并注明落回位置

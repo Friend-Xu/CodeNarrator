@@ -74,21 +74,34 @@ def impact_analysis(step_id: str, field: str) -> list[str]:
     return FIELD_IMPACT[field]
 
 
+def _step_field(store: ArtifactStore, step_id: str, field: str) -> str:
+    sc = store.read("script")
+    if not sc:
+        raise RuntimeError("script 不存在")
+    for ch in sc["content"]["chapters"]:
+        for s in ch["steps"]:
+            if s["id"] == step_id:
+                return str(s.get(field, ""))
+    raise KeyError(f"step 不存在: {step_id}")
+
+
 def propose_revision(store: ArtifactStore, step_id: str, field: str, value,
-                     candidate=None, validation=None) -> dict:
+                     payload=None, validation=None) -> dict:
     """【propose 端】修订提案：影响分析 + 变更摘要，不落盘。
 
-    candidate/validation（A-007）：候选值与约束检查结果随提案承载，
-    由候选生成器产出后透传，供 Change Preview 展示（不携带模型内部评价）。
+    payload/validation（C-022）：审批载体（{old_value, new_value}）与约束检查
+    结果随提案承载；无候选生成器时自动构建 old/new（payload 恒存在，apply 统一消费）。
     """
     impact = impact_analysis(step_id, field)
+    if payload is None:
+        payload = {"old_value": _step_field(store, step_id, field), "new_value": value}
     return {
         "proposal_id": f"rev_{field}_{step_id}",  # 解析：rsplit("_", 2) → field, step_id
         "type": "revision",
         "target": {"artifact_id": "script", "step_id": step_id, "field": field},
         "change_summary": f"{field} 改写: {str(value)[:40]}",
         "impact_set": impact,
-        "candidate": candidate,
+        "payload": payload,
         "validation": validation,
     }
 

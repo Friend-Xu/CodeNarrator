@@ -147,24 +147,35 @@ def upload_material(request_id: str, file_path: str) -> str:
 
 @mcp.tool()
 def propose_outline(target_sec: int = 300) -> str:
-    """大纲提案（3 版，Creation Proposal，会话态不落盘）。"""
+    """大纲提案（3 版 Creation Proposal，会话态承载不落盘）。"""
     try:
         from src.services.outline import propose_outlines
-        return _ok(versions=propose_outlines(_store(), llm=_llm(), target_sec=target_sec))
+        from src.services.proposal import ProposalService
+        proposals = propose_outlines(_store(), llm=_llm(), target_sec=target_sec)
+        svc = ProposalService(_workspace_dir)
+        for p in proposals:
+            svc.create(p)
+        return _ok(versions=[{"proposal_id": p["proposal_id"],
+                              "version_label": p["payload"]["version_label"],
+                              "strategy": p["payload"]["strategy"],
+                              "note": p["payload"]["note"],
+                              "outline": p["payload"]["outline"]} for p in proposals])
     except Exception as e:
         return _err(e)
 
 
 @mcp.tool()
 def select_outline(version_index: int) -> str:
-    """用户选择大纲 → outline.json（Proposal 确认后落盘）。"""
+    """用户确认大纲 = accept Creation Proposal → outline.json（其余同批 discarded）。"""
     try:
-        from src.services.outline import propose_outlines, select_outline
-        outlines = propose_outlines(_store(), llm=_llm())
-        if not 0 <= version_index < len(outlines):
+        from src.services.proposal import ProposalService, accept_outline_proposal
+        svc = ProposalService(_workspace_dir)
+        creation = [p for p in svc.get_pending()
+                    if p["type"] == "creation" and p["target"].get("artifact_id") == "outline"]
+        if not 0 <= version_index < len(creation):
             raise ValueError(f"index 越界: {version_index}")
-        v = select_outline(_store(), outlines[version_index]["outline"])
-        return _ok(version=v)
+        r = accept_outline_proposal(_store(), svc, creation[version_index]["proposal_id"])
+        return _ok(version=r["version"])
     except Exception as e:
         return _err(e)
 
@@ -205,17 +216,19 @@ def rewrite_script_step_narration(step_id: str, intent: str) -> str:
 
 @mcp.tool()
 def propose_revision(step_id: str, field: str, value: str) -> str:
-    """【两段式·propose】修订提案：影响分析 + 变更摘要，不落盘。"""
+    """【两段式·propose】修订提案：影响分析 + 变更摘要；会话态承载（snapshot）。"""
     try:
+        from src.core.models import RevisionProposal
         from src.services.script import propose_revision
+        from src.services.proposal import ProposalService
         prop = propose_revision(_store(), step_id, field, value)
         meta = _candidates.pop((step_id, field), None)
         if meta:
-            prop["candidate"] = meta["candidate"].model_dump()
+            prop["payload"] = meta["candidate"].model_dump()
             prop["validation"] = meta["validation"].model_dump()
         # 数据契约校验：LLM 产出 → Proposal 边界稳定（A-007 契约先行）
         prop = RevisionProposal.model_validate(prop).model_dump()
-        _pending[prop["proposal_id"]] = value  # spike 简化：值暂存，apply 端消费
+        ProposalService(_workspace_dir).create(prop)
         return _ok(**prop, need_user_confirm=True)
     except Exception as e:
         return _err(e)
@@ -223,22 +236,37 @@ def propose_revision(step_id: str, field: str, value: str) -> str:
 
 @mcp.tool()
 def apply_revision(proposal_id: str) -> str:
-    """【两段式·apply】用户确认后应用修订 → script v+1（仅该步下游失效）。"""
+    """【两段式·apply】Accept Revision Proposal：transition + 目标字段版本更新。"""
     try:
-        # proposal_id 格式 rev_<field>_<step_id>（step_id 可能含下划线 → rsplit）
-        _, field, step_id = proposal_id.split("_", 2)
-        value = _pending.pop(proposal_id, "")
-        if not value:
-            raise ValueError(f"未知提案: {proposal_id}（先 propose_revision）")
+        from src.services.proposal import ProposalService
         from src.services.script import apply_revision
-        v = apply_revision(_store(), step_id, field, value)
+        svc = ProposalService(_workspace_dir)
+        prop = svc.get(proposal_id)
+        if prop["type"] != "revision":
+            raise ValueError(f"非修订提案: {proposal_id}")
+        if prop["status"] == "accepted":
+            raise ValueError(f"提案已应用: {proposal_id}")
+        svc.transition(proposal_id, "accepted")
+        field = prop["target"]["field"]
+        v = apply_revision(_store(), prop["target"]["step_id"], field,
+                           prop["payload"]["new_value"])
         return _ok(version=v)
     except Exception as e:
         return _err(e)
 
 
-_pending: dict = {}
-# 候选暂存（A-007）：rewrite 产候选 → propose 合并；会话级，与 _pending 同理
+@mcp.tool()
+def reject_proposal(proposal_id: str, reason: str = "") -> str:
+    """【User Decision】拒绝提案：不产生变更，可附理由（进会话上下文）。"""
+    try:
+        from src.services.proposal import ProposalService, reject_proposal
+        svc = ProposalService(_workspace_dir)
+        return _ok(**reject_proposal(svc, proposal_id, reason))
+    except Exception as e:
+        return _err(e)
+
+
+# 候选暂存（A-007）：rewrite 产候选 → propose 合并（payload 承载）；会话级
 _candidates: dict = {}
 
 

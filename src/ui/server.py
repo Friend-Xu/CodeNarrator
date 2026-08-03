@@ -82,12 +82,14 @@ def _projection() -> dict:
                       "version": scene["version"], "stale": store.is_stale("scene")}
 
     from src.services.materialize import asset_requirements, material_requests
+    from src.services.proposal import ProposalService
     return {
         "assets": assets,
         "steps": steps,
         "scene": scene_view,
         "asset_requirements": asset_requirements(store),
         "material_requests": material_requests(store),
+        "pending_proposals": ProposalService(str(store.root)).get_pending(),
         "stale_view": store.stale_view(),
         "events": _events[-20:],
     }
@@ -114,6 +116,7 @@ async def run_tool(name: str, body: dict) -> JSONResponse:
         emit("ProposalCreated", {"tool": name, "summary": result.get("summary", "")})
     elif result.get("ok"):
         emit("VersionCreated" if name.startswith("apply_") or name.startswith("write_")
+             or name in {"select_outline"}
              else "GenerationStarted",
              {"tool": name, "version": result.get("version")})
     else:
