@@ -85,6 +85,7 @@ def _projection() -> dict:
     from src.services.proposal import ProposalService
     from src.services.audio import audio_segments
     from src.services.subtitle import subtitle_segments
+    from src.services.quality import quality_view
     return {
         "assets": assets,
         "steps": steps,
@@ -94,6 +95,7 @@ def _projection() -> dict:
         "pending_proposals": ProposalService(str(store.root)).get_pending(),
         "audio_segments": audio_segments(store),
         "subtitle_segments": subtitle_segments(store),
+        "quality": quality_view(store),
         "stale_view": store.stale_view(),
         "events": _events[-20:],
     }

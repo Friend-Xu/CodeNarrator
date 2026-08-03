@@ -146,3 +146,33 @@ class RevisionProposal(BaseModel):
     payload: dict | None = None
     validation: RevisionValidation | None = None
     status: Literal["created", "proposed", "accepted", "rejected", "discarded"] = "proposed"
+
+
+# ── Runtime Entity（M2 Commit 5）：QualitySnapshot 契约（observation 非 authority）──
+
+
+class QualityCheck(BaseModel):
+    """确定性约束检查项（C-020 constraint_check 层；fact_verification 是独立能力）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: str  # length_check / style_check / entity_integrity / constraint_check
+    result: Literal["pass", "warn", "fail", "checked"]
+    detail: str | None = None
+
+
+class QualitySnapshot(BaseModel):
+    """QualitySnapshot（C-020/M2-Quality-Layer-Spec §2）：Runtime Entity。
+
+    belongs_to {artifact_id, artifact_version} 绑定不可变版本；快照不可变仅追加；
+    只回答"系统观察到了什么"，不回答"系统应该怎么决定"（无 score/level/blocking）。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    snapshot_id: str
+    belongs_to: dict  # {artifact_id, artifact_version}（字段名对齐 M1 契约）
+    policy: str = "constraint_check"
+    checked_at: str  # ISO 8601
+    checks: list[QualityCheck]
+    warnings: list[str] = Field(default_factory=list)  # fail/warn 的 human-readable 汇总

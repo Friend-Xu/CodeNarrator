@@ -16,7 +16,7 @@ EXPECTED_TOOLS = {
     "plan_scene", "render_preview", "propose_finalize", "apply_finalize",
     "list_material_requests", "resolve_material_request", "upload_material",
     "approve_step", "create_project", "open_project", "list_projects",
-    "generate_audio", "generate_subtitle",
+    "generate_audio", "generate_subtitle", "evaluate_quality",
 }
 
 
@@ -266,6 +266,45 @@ def test_generate_subtitle_without_audio_via_tool(tmp_path, monkeypatch):
     monkeypatch.setattr(srv, "_workspace_dir", str(tmp_path / "ws"))
     r = json.loads(srv.generate_subtitle("n_001"))
     assert not r["ok"] and "audio 不存在" in r["error"]
+
+
+def test_evaluate_quality_via_tool(tmp_path, monkeypatch):
+    """M2 Commit 5：evaluate_quality 工具 → 快照（observation，含 warnings）。"""
+    monkeypatch.setattr(srv, "_workspace_dir", str(tmp_path / "ws"))
+    monkeypatch.setattr(srv, "_llm", lambda: None)
+    src = tmp_path / "a.md"
+    src.write_text("# 主题\n\n正文内容。", encoding="utf-8")
+    srv.collect_material(str(src))
+    srv.propose_outline(target_sec=90)
+    srv.select_outline(0)
+    srv.write_script()
+
+    r = json.loads(srv.evaluate_quality("script"))
+    assert r["ok"] and r["snapshot_id"] == "qs_001"
+    assert r["belongs_to"] == {"artifact_id": "script", "artifact_version": 1}
+    assert "warning_count" in r and "warnings" in r
+    assert (srv._store().root / "quality" / "current.json").exists()
+
+
+def test_apply_revision_auto_snapshot(tmp_path, monkeypatch):
+    """M2-Quality-Layer-Spec Case Q1：apply_revision 后 → QualitySnapshot 自动生成。"""
+    monkeypatch.setattr(srv, "_workspace_dir", str(tmp_path / "ws"))
+    monkeypatch.setattr(srv, "_llm", lambda: None)
+    src = tmp_path / "a.md"
+    src.write_text("# 主题\n\n正文内容。", encoding="utf-8")
+    srv.collect_material(str(src))
+    srv.propose_outline(target_sec=90)
+    srv.select_outline(0)
+    srv.write_script()
+    prop = json.loads(srv.propose_revision("n_001", "narration", "更口语化"))
+
+    assert (srv._store().root / "quality" / "current.json").exists() is False  # 尚未有快照
+    r = json.loads(srv.apply_revision(prop["proposal_id"]))
+    assert r["ok"] and r["version"] == 2
+    # 自动生成：快照 belongs_to script v2（observation 不阻断 apply）
+    from src.services.quality import quality_view
+    view = quality_view(srv._store())
+    assert view is not None and view["artifact_version"] == 2
 
 
 def _mk_mock_tts():

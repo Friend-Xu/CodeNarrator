@@ -161,7 +161,16 @@ def main() -> int:
     assert last_end <= actual  # S-003：字幕时间来自 TTS 边界，非 storyboard
     print(f"[6] Media 链：audio v1 → subtitle v1（{r['segment_count']} 段，end {last_end}s ≤ actual {actual}s）")
 
-    print("\n✅ M1 端到端验收通过：一篇文章 → 脚本 + 每步预览 + 三指标 + Revision Cost + Media 链")
+    # 7. QualitySnapshot 观察（M2 Commit 5：observation 非 authority，无 score/level）
+    r = j(tools.evaluate_quality, "script")
+    assert r["ok"] and r["belongs_to"]["artifact_id"] == "script"
+    assert r["belongs_to"]["artifact_version"] == 2  # 第 5 段修订后 script v2
+    cur = tools._store().root / "quality" / "current.json"
+    assert cur.exists()
+    assert "score" not in r and "level" not in r  # 不做评分/分级
+    print(f"[7] QualitySnapshot：{r['snapshot_id']} → {r['warning_count']} warnings（观察非阻断）")
+
+    print("\n✅ M1 端到端验收通过：一篇文章 → 脚本 + 每步预览 + 三指标 + Revision Cost + Media 链 + Quality 观察")
     return 0
 
 

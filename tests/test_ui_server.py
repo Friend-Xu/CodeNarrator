@@ -26,6 +26,24 @@ def test_state_projection_empty(client):
     data = r.json()
     assert data["assets"] == [] and data["steps"] == [] and data["events"] == []
     assert data["subtitle_segments"] == []  # M2 Commit 4 projection 存在
+    assert data["quality"] is None  # M2 Commit 5：无快照 → None
+
+
+def test_quality_projection_in_state(client, tmp_path):
+    """Q-004：evaluate_quality 后 /api/state 暴露 quality 观察（无 score/level）。"""
+    src = tmp_path / "a.md"
+    src.write_text("# 权限模式\n\n六种模式。", encoding="utf-8")
+    client.post("/api/tools/collect_material", json={"source_path": str(src)})
+    client.post("/api/tools/propose_outline", json={"target_sec": 90})
+    client.post("/api/tools/select_outline", json={"version_index": 0})
+    client.post("/api/tools/write_script", json={})
+    client.post("/api/tools/evaluate_quality", json={"artifact_id": "script"})
+
+    state = client.get("/api/state").json()
+    q = state["quality"]
+    assert q["artifact_id"] == "script" and q["artifact_version"] == 1
+    assert "warning_count" in q and "warnings" in q
+    assert "score" not in q and "level" not in q  # observation 非权威
 
 
 def test_media_serves_srt_for_subtitle(client, tmp_path, monkeypatch):

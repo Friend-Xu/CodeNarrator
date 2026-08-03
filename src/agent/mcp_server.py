@@ -244,7 +244,10 @@ def propose_revision(step_id: str, field: str, value: str) -> str:
 
 @mcp.tool()
 def apply_revision(proposal_id: str) -> str:
-    """【两段式·apply】Accept Revision Proposal：transition + 目标字段版本更新。"""
+    """【两段式·apply】Accept Revision Proposal：transition + 目标字段版本更新。
+
+    apply 成功后自动生成 QualitySnapshot（C-020：Quality 是观察，失败不阻塞 apply）。
+    """
     try:
         from src.services.proposal import ProposalService
         from src.services.script import apply_revision
@@ -258,6 +261,11 @@ def apply_revision(proposal_id: str) -> str:
         field = prop["target"]["field"]
         v = apply_revision(_store(), prop["target"]["step_id"], field,
                            prop["payload"]["new_value"])
+        try:
+            from src.services.quality import evaluate
+            evaluate(_store(), "script")
+        except Exception:
+            pass  # 观察失败不阻断 apply（Quality 非 authority）
         return _ok(version=v)
     except Exception as e:
         return _err(e)
@@ -321,6 +329,22 @@ def generate_subtitle(step_id: str = "n_001") -> str:
     try:
         from src.services.subtitle import generate_subtitle
         return _ok(**generate_subtitle(_store(), step_id))
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def evaluate_quality(artifact_id: str = "script") -> str:
+    """【观察】QualitySnapshot：对资产当前版本跑确定性约束检查。
+
+    Quality 只回答"系统观察到了什么"（warnings），不回答"系统应该怎么决定"——
+    无 score / level / blocking（C-020）；Human Approval 是唯一裁决。
+    """
+    try:
+        from src.services.quality import evaluate
+        snap = evaluate(_store(), artifact_id)
+        return _ok(snapshot_id=snap["snapshot_id"], belongs_to=snap["belongs_to"],
+                   warning_count=len(snap["warnings"]), warnings=snap["warnings"])
     except Exception as e:
         return _err(e)
 
