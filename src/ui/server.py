@@ -16,7 +16,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, Form, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -83,6 +83,7 @@ def _projection() -> dict:
 
     from src.services.materialize import asset_requirements, material_requests
     from src.services.proposal import ProposalService
+    from src.services.audio import audio_segments
     return {
         "assets": assets,
         "steps": steps,
@@ -90,6 +91,7 @@ def _projection() -> dict:
         "asset_requirements": asset_requirements(store),
         "material_requests": material_requests(store),
         "pending_proposals": ProposalService(str(store.root)).get_pending(),
+        "audio_segments": audio_segments(store),
         "stale_view": store.stale_view(),
         "events": _events[-20:],
     }
@@ -139,6 +141,18 @@ async def upload_material(request_id: str = Form(...), file: UploadFile = File(.
             store, request_id, "upload", note=str(target.relative_to(store.root))))
     except Exception as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+
+
+@app.get("/api/media/{path:path}")
+def media(path: str):
+    """媒体文件服务（audio 播放）：path 相对 workspace 根，限 audio/ 内，防路径穿越。"""
+    from pathlib import Path as _P
+    root = _P(_store().root)
+    p = (root / path).resolve()
+    if not path.startswith("audio/") or not str(p).startswith(str(root.resolve())) \
+            or not p.exists():
+        return JSONResponse({"error": "media not found"}, status_code=404)
+    return FileResponse(p, media_type="audio/mpeg")
 
 
 @app.get("/api/events")

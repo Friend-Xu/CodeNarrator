@@ -16,6 +16,7 @@ EXPECTED_TOOLS = {
     "plan_scene", "render_preview", "propose_finalize", "apply_finalize",
     "list_material_requests", "resolve_material_request", "upload_material",
     "approve_step", "create_project", "open_project", "list_projects",
+    "generate_audio",
 }
 
 
@@ -215,3 +216,28 @@ def test_project_lifecycle_via_tools(tmp_path, monkeypatch):
     (ws / "x.txt").unlink()
     r = json.loads(srv.open_project(str(ws)))
     assert r["ok"] and srv._workspace_dir == str(ws)  # 重启恢复入口
+
+
+def test_generate_audio_via_tool(tmp_path, monkeypatch):
+    """M2 Commit 3：generate_audio 工具（mock TTS）→ audio 资产 + step.audio 指针。"""
+    monkeypatch.setattr(srv, "_workspace_dir", str(tmp_path / "ws"))
+    monkeypatch.setattr(srv, "_llm", lambda: None)
+    monkeypatch.setattr(srv, "_tts", lambda: _mk_mock_tts())
+    src = tmp_path / "a.md"
+    src.write_text("# 主题\n\n正文内容。", encoding="utf-8")
+    srv.collect_material(str(src))
+    srv.propose_outline(target_sec=90)
+    srv.select_outline(0)
+    srv.write_script()
+
+    r = json.loads(srv.generate_audio("n_001"))
+    assert r["ok"] and r["artifact_id"] == "audio_n_001" and r["version"] == 1
+    doc = srv._store().read("audio_n_001")
+    assert doc["generated_from"] == [{"artifact": "script", "version": 1}]
+    sc = srv._store().read("script")
+    assert sc["content"]["chapters"][0]["steps"][0]["audio"] == {"artifact_id": "audio_n_001"}
+
+
+def _mk_mock_tts():
+    from src.services.audio import MockTTS
+    return MockTTS()

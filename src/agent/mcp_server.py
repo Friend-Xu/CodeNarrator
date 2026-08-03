@@ -51,6 +51,14 @@ def _llm():
         return None
 
 
+def _tts():
+    """TTS 路由：E2E_TEMPLATE → MockTTS（确定性）；默认 Edge TTS（免费无需 key）。"""
+    import os
+
+    from src.services.audio import EdgeTTSAdapter, MockTTS
+    return MockTTS() if os.environ.get("E2E_TEMPLATE") else EdgeTTSAdapter()
+
+
 def _ok(**kw) -> str:
     import json
     return json.dumps({"ok": True, **kw}, ensure_ascii=False)
@@ -286,6 +294,19 @@ def approve_step(step_id: str) -> str:
     try:
         from src.services.script import approve_step
         return _ok(**approve_step(_store(), step_id))
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def generate_audio(step_id: str = "n_001") -> str:
+    """【生产】ScriptStep → audio 资产（TTS + 版本化 + generated_from script）。
+
+    Storyboard → Media Artifact 第一条生产链（M2 Commit 3）。
+    """
+    try:
+        from src.services.audio import generate_audio
+        return _ok(**generate_audio(_store(), step_id, tts=_tts()))
     except Exception as e:
         return _err(e)
 
