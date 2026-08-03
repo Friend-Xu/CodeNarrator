@@ -231,6 +231,35 @@
       状态: ✅ 已登记（M1-Release-Candidate-Report Architecture Positioning）
 ```
 
+**C-024 Storyboard Unit Boundary（最小创作决策单元）**
+
+```
+现状: Storyboard Unit 定义为 ScriptStep + Scene IR 的投影视图（C-023），
+      但"最小创作决策单元"的边界未显式冻结——未来 Voice/Scene/Visual
+      Proposal 可能各自成体系
+目标: 冻结——Storyboard Unit is the smallest creator decision unit。
+      用户修改 narration / visual intent / duration expectation 都是
+      修改 Storyboard Unit；未来 Voice Proposal / Visual Proposal 均
+      挂在 Storyboard Unit 之下（不产生 Voice Unit / Scene Unit /
+      Script Unit 三个平行体系）
+类型: 边界冻结 | 涉及: Runtime-State 5.1 / UI-Interaction | 状态: ✅ 已登记（M1 Freeze） |
+```
+
+**C-025 Runtime Projection Ownership（UI 只发 Intent，不直接编辑）**
+
+```
+现状: M1 投影原则（/api/state 只读派生 + 写只经工具）已实现，但
+      "UI 与 Storyboard 的关系"未显式冻结
+目标: 冻结——
+      UI never edits Storyboard directly.
+      UI emits: User Intent
+      Workflow produces: Proposal / Action
+      Runtime applies: Artifact mutation
+      即 M1 最重要的设计原则正式化：创作决策链路经 Intent → Proposal/
+      Action → Runtime 应用，UI 不持有状态修改能力
+类型: 边界冻结 | 涉及: UI-Interaction 第 8 章 / Runtime-State | 状态: ✅ 已登记（M1 Freeze） |
+```
+
 ## 三、销账规则
 
 - 每项落回对应文档后，状态改为"已同步"并注明落回位置

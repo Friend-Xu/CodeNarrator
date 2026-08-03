@@ -214,8 +214,26 @@ assets/: 上传素材
 
 ### 判定建议
 
-**CONDITIONAL GO**（所有 MUST PASS 达成；SHOULD PASS 项文档化延期）——
-最终裁决权在用户（Freeze Exception 流程 F-xxx 的批准人）。
+**GO**（用户裁决，2026-08-03）——所有 MUST PASS 达成；SHOULD PASS 项均为明确边界延期（后续能力/工程增强/生命周期扩展/架构阶段选择），非被迫接受缺陷。
+
+---
+
+## 6b. M1 Freeze 声明
+
+```
+M1 Creator Workspace
+Version: v2.3
+Status: FROZEN
+Decision: GO
+Freeze Level: Hard Freeze
+
+Post-Freeze Changes:
+Only blocker fixes via F-xxx process
+```
+
+**锚点句**（后续所有设计的引用基准）：
+
+> Creator Workspace is a Storyboard-driven creation environment. Storyboard units are the primary creator decision objects. Media Timeline is a downstream rendering composition generated from Storyboard, not a creation primitive.
 
 ---
 
@@ -250,6 +268,22 @@ M1 does not contain:
 
 > Media Timeline is intentionally excluded because M1 operates on Storyboard units rather than temporal composition. Temporal representation is a downstream rendering projection, not a creation-state primitive.
 
+### Timeline Responsibility Definition（未来职责冻结，C-023 延伸）
+
+Timeline 只负责：
+1. **Temporal Composition**——轨道时间组织（Audio/Visual/Subtitle 排列）
+2. **Media Synchronization**——TTS 实际时长反馈 → 时长调整/字幕 timing/音画同步
+3. **Editing Operations**——trim / split / merge / move / fade / transition
+
+Timeline 不负责（属 Storyboard）：
+```
+❌ narrative decision
+❌ content revision
+❌ scene intention
+❌ proposal approval
+❌ material decision
+```
+
 ---
 
 ## 8. Freeze Exception 流程（F-xxx）
@@ -270,15 +304,21 @@ Approved:（用户批准记录）
 ## 9. M2 路线建议（RC 后）
 
 ```
-M1 Hard Freeze
+M1 Hard Freeze（已冻结 2026-08-03）
     ↓
-M2 Runtime Stabilization + Audio Runtime
+M2 Runtime Foundation
     ├── Runtime Persistence Review（Entity 恢复范围 inventory）
     ├── Session Recovery（完整）
-    ├── QualitySnapshot（Quality Layer）
+    ├── Quality Layer（QualitySnapshot——是否进 Runtime Entity 待定）
     ├── Audio Runtime（TTS + 字幕，segment timing，无 Timeline IR）
+    └── Export Pipeline
     ↓
-M3 Creation Intelligence（Scene/Asset/Voice/Visual Proposal 复用 Proposal 模型）
+M3 Creation Intelligence（Scene/Voice/Visual Proposal 挂在 Storyboard Unit 下，C-024）
     ↓
 M4 Storyboard Compiler → Media Timeline → Render
 ```
+
+M2 开工前先做 **M2 Architecture Review**，回答三个问题：
+1. Session Recovery 到底恢复什么（Runtime Persistence Review 具体化）
+2. Audio Runtime 的边界在哪里（segment timing 不引 Timeline IR）
+3. Quality Layer 是否需要进入 Runtime Entity（QualitySnapshot 定位）
