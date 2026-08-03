@@ -27,6 +27,31 @@ def test_state_projection_empty(client):
     assert data["assets"] == [] and data["steps"] == [] and data["events"] == []
     assert data["subtitle_segments"] == []  # M2 Commit 4 projection 存在
     assert data["quality"] is None  # M2 Commit 5：无快照 → None
+    assert data["voice_identity"] is None  # M3 Phase 2：无身份 → None
+    assert data["visual_direction"] is None
+
+
+def test_voice_visual_projection(client, tmp_path):
+    """M3 Phase 2：accept 后 /api/state 暴露 voice_identity / visual_direction。"""
+    client.post("/api/tools/propose_voice_identity", json={})
+    client.post("/api/tools/accept_voice_identity",
+                json={"proposal_id": "cr_voice_identity", "voice_id": "zh-CN-YunxiNeural"})
+    state = client.get("/api/state").json()
+    assert state["voice_identity"]["identity"]["voice_id"] == "zh-CN-YunxiNeural"
+
+    src = tmp_path / "a.md"
+    src.write_text("# 主题\n\n正文。", encoding="utf-8")
+    client.post("/api/tools/collect_material", json={"source_path": str(src)})
+    client.post("/api/tools/propose_outline", json={"target_sec": 90})
+    client.post("/api/tools/select_outline", json={"version_index": 0})
+    client.post("/api/tools/write_script", json={})
+    p = client.post("/api/tools/propose_scene", json={"step_id": "n_001"}).json()
+    client.post("/api/tools/accept_scene", json={"proposal_id": p["proposal_id"]})
+    client.post("/api/tools/propose_visual_direction", json={})
+    client.post("/api/tools/accept_visual_direction",
+                json={"proposal_id": "cr_visual_direction", "style": "minimal"})
+    state = client.get("/api/state").json()
+    assert state["visual_direction"]["style"] == "minimal"
 
 
 def test_quality_projection_in_state(client, tmp_path):

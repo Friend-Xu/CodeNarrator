@@ -18,6 +18,8 @@ EXPECTED_TOOLS = {
     "list_material_requests", "resolve_material_request", "upload_material",
     "approve_step", "create_project", "open_project", "list_projects",
     "generate_audio", "generate_subtitle", "evaluate_quality",
+    "propose_voice_identity", "accept_voice_identity", "propose_voice_expression",
+    "accept_voice_expression", "propose_visual_direction", "accept_visual_direction",
 }
 
 
@@ -368,6 +370,42 @@ def test_human_only_tools_annotated(tmp_path, monkeypatch):
         assert srv._is_human_only(name)
     assert srv._is_human_only("propose_scene") is False  # 生成类不是 human-only
     assert srv._is_human_only("propose_outline") is False
+    assert srv._is_human_only("propose_voice_identity") is False
+    assert srv._is_human_only("propose_visual_direction") is False
+
+
+def test_voice_visual_via_tools(tmp_path, monkeypatch):
+    """M3 Phase 2：Voice Identity + Visual Direction 提案流（Demo Moment）。"""
+    monkeypatch.setattr(srv, "_workspace_dir", str(tmp_path / "ws"))
+    store = srv._store()
+    store.write("script", {"title": "t", "chapters": [{
+        "id": "c1", "title": "c", "purpose": "p", "duration_sec": 30,
+        "steps": [{"id": "n_001",
+                   "purpose": {"intent": "explain", "key_message": "k"},
+                   "narration": "Claude Code 是一个 AI 编程工具",
+                   "duration_sec": 8, "visual_hint": "卡片"}]}]})
+
+    r = json.loads(srv.propose_voice_identity())
+    assert r["need_user_confirm"] and len(r["candidates"]) == 3
+    assert store.read("voice_identity") is None  # 不落盘
+    r = json.loads(srv.accept_voice_identity(r["proposal_id"], "zh-CN-YunxiNeural"))
+    assert r["ok"] and r["version"] == 1
+    assert store.read("voice_identity")["content"]["identity"]["persona"] == "专业讲解"
+
+    r = json.loads(srv.propose_visual_direction())
+    assert not r["ok"] and "scene 未确认" in r["error"]  # C-036 锚点拒绝
+    store.write("scene", {"type": "statement", "body": []})
+    r = json.loads(srv.propose_visual_direction())
+    assert r["need_user_confirm"] and len(r["candidates"]) == 4
+    r = json.loads(srv.accept_visual_direction(r["proposal_id"], "minimal"))
+    assert r["ok"] and r["version"] == 1
+
+    r = json.loads(srv.propose_voice_expression("n_001"))
+    assert r["need_user_confirm"]
+    r = json.loads(srv.accept_voice_expression(r["proposal_id"], "excited"))
+    assert r["ok"] and r["version"] == 2  # identity 资产 v+1（覆盖更新）
+    assert store.read("voice_identity")["content"]["expressions"]["n_001"] == {
+        "emotion": "excited"}
 
 
 def _mk_mock_tts():

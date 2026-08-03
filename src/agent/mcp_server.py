@@ -294,7 +294,8 @@ _candidates: dict = {}
 # Authority enforcement；防线 = UI 确认流（HTTP）+ MCP 权限系统（直连）
 HUMAN_ONLY_TOOLS = {"apply_revision", "apply_finalize", "approve_step",
                     "select_outline", "reject_proposal", "accept_scene",
-                    "apply_scene_revision"}
+                    "apply_scene_revision", "accept_voice_identity",
+                    "accept_voice_expression", "accept_visual_direction"}
 
 
 def _is_human_only(name: str) -> bool:
@@ -450,6 +451,123 @@ def evaluate_quality(artifact_id: str = "script") -> str:
         snap = evaluate(_store(), artifact_id)
         return _ok(snapshot_id=snap["snapshot_id"], belongs_to=snap["belongs_to"],
                    warning_count=len(snap["warnings"]), warnings=snap["warnings"])
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def propose_voice_identity() -> str:
+    """【候选生成 C-031】Voice Identity 候选（3 声音身份，只读不落盘）。"""
+    try:
+        from src.services.proposal import ProposalService
+        from src.services.voice import propose_voice_identity
+        candidates = propose_voice_identity(_store())
+        ProposalService(_workspace_dir).create({
+            "proposal_id": "cr_voice_identity", "type": "creation",
+            "target": {"artifact_id": "voice_identity"},
+            "change_summary": "选择声音身份（人设/情绪/专业感）",
+            "impact_set": ["audio"],
+            "decision_origin": "human",
+            "payload": {"candidates": candidates}})
+        return _ok(need_user_confirm=True, proposal_id="cr_voice_identity",
+                   candidates=candidates)
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def accept_voice_identity(proposal_id: str, voice_id: str) -> str:
+    """【Human Decision】确认声音身份 → voice_identity 资产（decision_origin=human）。"""
+    try:
+        from src.services.proposal import ProposalService
+        from src.services.voice import apply_voice_identity
+        svc = ProposalService(_workspace_dir)
+        prop = svc.get(proposal_id)
+        if prop["type"] != "creation" or prop["target"].get("artifact_id") != "voice_identity":
+            raise ValueError(f"非 voice identity 提案: {proposal_id}")
+        if prop["status"] == "accepted":
+            raise ValueError(f"提案已应用: {proposal_id}")
+        v = apply_voice_identity(_store(), voice_id)
+        svc.transition(proposal_id, "accepted")
+        return _ok(version=v, artifact_id="voice_identity")
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def propose_voice_expression(step_id: str = "n_001") -> str:
+    """【候选生成 C-031】Voice Expression（Unit 情绪覆盖）候选——须已有 identity。"""
+    try:
+        from src.services.proposal import ProposalService
+        from src.services.voice import propose_voice_expression
+        candidates = propose_voice_expression(_store(), step_id)
+        pid = f"cr_voice_expression_{step_id}"
+        ProposalService(_workspace_dir).create({
+            "proposal_id": pid, "type": "creation",
+            "target": {"artifact_id": "voice_identity", "step_id": step_id},
+            "change_summary": f"Step {step_id} 声音情绪覆盖",
+            "impact_set": ["audio"],
+            "decision_origin": "human",
+            "payload": {"candidates": candidates}})
+        return _ok(need_user_confirm=True, proposal_id=pid, candidates=candidates)
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def accept_voice_expression(proposal_id: str, emotion: str) -> str:
+    """【Human Decision】确认情绪覆盖 → voice_identity expressions[step_id] 更新。"""
+    try:
+        from src.services.proposal import ProposalService
+        from src.services.voice import apply_voice_expression
+        svc = ProposalService(_workspace_dir)
+        prop = svc.get(proposal_id)
+        if prop["type"] != "creation" or prop["target"].get("artifact_id") != "voice_identity":
+            raise ValueError(f"非 voice expression 提案: {proposal_id}")
+        if prop["status"] == "accepted":
+            raise ValueError(f"提案已应用: {proposal_id}")
+        v = apply_voice_expression(_store(), prop["target"]["step_id"], emotion)
+        svc.transition(proposal_id, "accepted")
+        return _ok(version=v, artifact_id="voice_identity")
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def propose_visual_direction() -> str:
+    """【候选生成 C-031】Visual Direction 候选（4 风格）——C-036 锚点校验。"""
+    try:
+        from src.services.proposal import ProposalService
+        from src.services.visual import propose_visual_direction
+        candidates = propose_visual_direction(_store())  # scene 未确认 → 拒绝
+        ProposalService(_workspace_dir).create({
+            "proposal_id": "cr_visual_direction", "type": "creation",
+            "target": {"artifact_id": "visual_direction"},
+            "change_summary": "选择视觉方向（风格表达）",
+            "impact_set": ["scene", "preview"],
+            "decision_origin": "human",
+            "payload": {"candidates": candidates}})
+        return _ok(need_user_confirm=True, proposal_id="cr_visual_direction",
+                   candidates=candidates)
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def accept_visual_direction(proposal_id: str, style: str) -> str:
+    """【Human Decision】确认视觉方向 → visual_direction 资产。"""
+    try:
+        from src.services.proposal import ProposalService
+        from src.services.visual import apply_visual_direction
+        svc = ProposalService(_workspace_dir)
+        prop = svc.get(proposal_id)
+        if prop["type"] != "creation" or prop["target"].get("artifact_id") != "visual_direction":
+            raise ValueError(f"非 visual direction 提案: {proposal_id}")
+        if prop["status"] == "accepted":
+            raise ValueError(f"提案已应用: {proposal_id}")
+        v = apply_visual_direction(_store(), style)
+        svc.transition(proposal_id, "accepted")
+        return _ok(version=v, artifact_id="visual_direction")
     except Exception as e:
         return _err(e)
 

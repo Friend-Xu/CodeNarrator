@@ -58,6 +58,8 @@ def generate_audio(store: ArtifactStore, step_id: str, tts=None) -> dict:
     """ScriptStep → audio 资产（版本化 + generated_from script 对应版本）。
 
     返回 {ok, artifact_id, version, duration, path}；Execution State 不入资产。
+    voice 来源（M3 Phase 2）：voice_identity 资产（Human 选择的身份）优先，
+    未确认 → 默认 Xiaoxiao。
     """
     sc = store.read("script")
     if not sc:
@@ -71,7 +73,8 @@ def generate_audio(store: ArtifactStore, step_id: str, tts=None) -> dict:
         raise KeyError(f"step 不存在: {step_id}")
 
     if tts is None:
-        tts = MockTTS()
+        from src.services.voice import voice_id_for
+        tts = MockTTS(voice=voice_id_for(store, step_id))
     artifact_id = f"audio_{step_id}"
     audio_dir = store.root / "audio"
     audio_dir.mkdir(parents=True, exist_ok=True)

@@ -96,6 +96,17 @@ def main() -> int:
     print(f"[4] 场景 ×{len(scene_types)} + 预览 ×{len(scene_types)} "
           f"→ types={sorted(set(scene_types))}")
 
+    # 4.5 Voice/Visual 创作决策（M3 Phase 2：Demo Moment——人可见的创作选择）
+    r = j(tools.propose_voice_identity)
+    assert r["need_user_confirm"] and len(r["candidates"]) == 3
+    r = j(tools.accept_voice_identity, r["proposal_id"], "zh-CN-YunxiNeural")
+    assert r["ok"] and r["version"] == 1
+    r = j(tools.propose_visual_direction)  # scene 已确认 → 锚点通过
+    assert r["need_user_confirm"] and len(r["candidates"]) == 4
+    r = j(tools.accept_visual_direction, r["proposal_id"], "minimal")
+    assert r["ok"] and r["version"] == 1
+    print("[4.5] 创作决策：Voice Identity + Visual Direction 经 Proposal 确认（Human 拥有选择权）")
+
     # 5. 单步反馈 → 候选生成（A-007）→ 提案 → 确认（Revision Cost）
     target = steps[1]["id"]
     r = j(tools.rewrite_script_step_narration, target, "更口语化")
