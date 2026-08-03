@@ -107,6 +107,15 @@ def main() -> int:
     assert r["ok"] and r["version"] == 1
     print("[4.5] 创作决策：Voice Identity + Visual Direction 经 Proposal 确认（Human 拥有选择权）")
 
+    # 4.6 Decision History（M3 Phase 3：C-035 provenance ledger）
+    from src.services import decision_log
+    entries = decision_log.recent(tools._store().root)
+    assert len(entries) >= 2  # voice_identity + visual_direction 已 accept
+    assert all(e["origin"] == "human" for e in entries)
+    assert all(tools._store().root.joinpath("session", "decision_log.jsonl")
+               for e in entries)
+    print(f"[4.6] Decision History：{len(entries)} 条已接受决策（provenance ledger）")
+
     # 5. 单步反馈 → 候选生成（A-007）→ 提案 → 确认（Revision Cost）
     target = steps[1]["id"]
     r = j(tools.rewrite_script_step_narration, target, "更口语化")

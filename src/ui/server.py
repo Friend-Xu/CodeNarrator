@@ -88,18 +88,31 @@ def _projection() -> dict:
     from src.services.quality import quality_view
     from src.services.voice import current_identity
     from src.services.visual import current_direction
+    from src.services import decision_log
+    svc = ProposalService(str(store.root))
+    pending = svc.get_pending()
     return {
         "assets": assets,
         "steps": steps,
         "scene": scene_view,
         "asset_requirements": asset_requirements(store),
         "material_requests": material_requests(store),
-        "pending_proposals": ProposalService(str(store.root)).get_pending(),
+        "pending_proposals": pending,
         "audio_segments": audio_segments(store),
         "subtitle_segments": subtitle_segments(store),
         "voice_identity": current_identity(store),
         "visual_direction": current_direction(store),
         "quality": quality_view(store),
+        # C-034 三区域（Review Queue = 投影，非 Runtime Entity）
+        "review_queue": {
+            "required_review": [p for p in pending
+                                if p.get("execution_policy", "require_review")
+                                == "require_review"],
+            "suggested_review": [p for p in pending
+                                 if p.get("execution_policy") == "auto_apply"
+                                 and p.get("significance") == "medium"],
+            "decision_history": decision_log.recent(store.root, n=20),
+        },
         "stale_view": store.stale_view(),
         "events": _events[-20:],
     }

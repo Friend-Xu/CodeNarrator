@@ -37,11 +37,21 @@ class ProposalService:
         p.write_text(json.dumps(snap, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def create(self, proposal: dict) -> str:
-        """登记提案（status → proposed），同 id 覆盖（幂等）。"""
+        """登记提案（status → proposed），同 id 覆盖（幂等）。
+
+        C-034 字段规范化：decision_origin / significance / execution_policy
+        缺省补齐（提案类默认 Human 决策 + require_review——Phase 3 无
+        auto_apply 提案，结构就位）。
+        """
         snap = self._snapshot()
+        normalized = {**proposal,
+                      "status": "proposed",
+                      "decision_origin": proposal.get("decision_origin", "human"),
+                      "significance": proposal.get("significance", "medium"),
+                      "execution_policy": proposal.get("execution_policy", "require_review")}
         pending = [p for p in snap.get("pending_proposals", [])
                    if p.get("proposal_id") != proposal["proposal_id"]]
-        pending.append({**proposal, "status": "proposed"})
+        pending.append(normalized)
         snap["pending_proposals"] = pending
         self._save(snap)
         return proposal["proposal_id"]
@@ -53,7 +63,10 @@ class ProposalService:
         raise KeyError(f"未知提案: {proposal_id}（先创建）")
 
     def transition(self, proposal_id: str, status: str) -> dict:
-        """状态转移：created/proposed → accepted/rejected/discarded（accepted 不可再转）。"""
+        """状态转移：created/proposed → accepted/rejected/discarded（accepted 不可再转）。
+
+        accepted → 写 decision_log（C-035 统一入口：所有 accept 路径汇聚）。
+        """
         if status not in STATUSES:
             raise ValueError(f"非法状态: {status}")
         snap = self._snapshot()
@@ -63,6 +76,10 @@ class ProposalService:
                     raise ValueError(f"提案已接受，不可再转移: {proposal_id}")
                 p["status"] = status
                 self._save(snap)
+                if status == "accepted":
+                    from src.services import decision_log
+                    decision_log.append(self.root, proposal=proposal_id,
+                                        origin=p.get("decision_origin", "human"))
                 return p
         raise KeyError(f"未知提案: {proposal_id}")
 

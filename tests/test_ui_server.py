@@ -29,6 +29,26 @@ def test_state_projection_empty(client):
     assert data["quality"] is None  # M2 Commit 5：无快照 → None
     assert data["voice_identity"] is None  # M3 Phase 2：无身份 → None
     assert data["visual_direction"] is None
+    assert data["review_queue"]["required_review"] == []  # M3 Phase 3 三区域
+    assert data["review_queue"]["decision_history"] == []
+
+
+def test_review_queue_after_accept(client, tmp_path):
+    """M3 Phase 3：accept 后 required_review 减少、decision_history 出现。"""
+    src = tmp_path / "a.md"
+    src.write_text("# 权限模式\n\n六种模式。", encoding="utf-8")
+    client.post("/api/tools/collect_material", json={"source_path": str(src)})
+    client.post("/api/tools/propose_outline", json={"target_sec": 90})
+    state = client.get("/api/state").json()
+    assert len(state["review_queue"]["required_review"]) >= 1
+    assert state["review_queue"]["decision_history"] == []
+
+    client.post("/api/tools/select_outline", json={"version_index": 0})
+    state = client.get("/api/state").json()
+    hist = state["review_queue"]["decision_history"]
+    assert len(hist) == 1
+    assert hist[0]["proposal"] and hist[0]["origin"] == "human"
+    assert hist[0]["action"] == "accepted"
 
 
 def test_voice_visual_projection(client, tmp_path):
