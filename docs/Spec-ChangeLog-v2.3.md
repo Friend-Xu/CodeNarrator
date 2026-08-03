@@ -209,6 +209,28 @@
       状态: ✅ 已登记（Proposal-Flow-Audit，P3）
 ```
 
+**C-023 Storyboard as Creation Primitive / Media Timeline as Runtime Projection（概念归位）**
+
+```
+现状: "Timeline" 一词被用于描述创作层概念（Timeline IR/Segment/Editor），
+      与渲染层时间组合混淆；实际创作对象是叙事单元（Step + Scene）
+目标: 冻结——
+      1. Creator Workspace 以 Storyboard Unit 为创作原语：
+         现有 ScriptStep（语义内容）+ Scene IR（视觉意图）+ 创作元数据
+         （Proposal 状态 / 素材依赖）的投影视图
+      2. Storyboard Unit 不是新 Artifact，不引入独立存储权威
+         （维持单一事实源：Script/Scene 仍是权威资产）
+      3. Media Timeline 是渲染/运行时下游投影（start/end/轨道/同步）；
+         从 Storyboard 编译，非 Storyboard 复制品（TTS 实际时长可
+         影响 Timeline 生成）
+      4. 音频时长反馈（TTS actual_duration）不引入 Timeline IR 进
+         Creator Workspace（音频 ≠ Timeline）
+      5. M1 明确排除：Timeline Editor / Track Model / Start-End 坐标 /
+         Clip Arrangement——属渲染层概念
+类型: 架构术语澄清 | 涉及: 方案书 4.3 / Runtime-State / UI-Interaction |
+      状态: ✅ 已登记（M1-Release-Candidate-Report Architecture Positioning）
+```
+
 ## 三、销账规则
 
 - 每项落回对应文档后，状态改为"已同步"并注明落回位置

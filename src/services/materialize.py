@@ -74,7 +74,7 @@ def _extract_facts(title: str, head: str, llm) -> list[dict]:
                               "只提取原文出现的事实，不推断、不编造。")
                 resp = llm.chat(messages=[{"role": "user",
                                            "content": f"素材标题《{title}》\n{head[:4000]}"}],
-                                system=sys_prompt, max_tokens=1000)
+                                system=sys_prompt, max_tokens=2000)
                 data = json.loads(extract_json(resp))
                 if isinstance(data, list) and data:
                     facts = [Fact(**{k: v for k, v in f.items() if k in Fact.model_fields})
