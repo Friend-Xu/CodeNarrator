@@ -68,9 +68,63 @@ UI 显示差异（10s vs 13.4s）→ 用户决策（修订 narration 缩短？�
 ## 4. 字幕（方案书 M2 承诺）
 
 - Edge TTS SentenceBoundary 即字幕素材（text/offset/duration）
-- M2：`subtitle_<step_id>.srt` 派生资产（依赖 audio，generated_from audio）
+- M2：`subtitle_<step_id>.srt` 派生资产，以 TTS 边界为准（真实时长），非预计时长
 - 字幕修复（v1 已知问题）：以 TTS 边界为准（真实时长），非预计时长
 - 不引入字幕轨道编辑（Timeline 范畴，M4）
+
+### 4.1 Semantic Source vs Timing Source（字幕双来源，防止误解）
+
+字幕有两个来源，不要写成"subtitle depends on audio"（易误解为字幕必须由音频生成）：
+
+```
+Script（narration）
+    │  text（语义内容）
+    ↓
+Subtitle content
+
+Audio（TTS SentenceBoundary）
+    │  offset/duration（timing）
+    ↓
+Subtitle timing
+```
+
+| 来源 | 提供 | 归属 |
+|------|------|------|
+| **Subtitle Semantic Source** | text | Script Narration（语义内容） |
+| **Subtitle Timing Source** | offset/duration | Audio Boundary（TTS 真实边界） |
+
+### 4.2 generated_from 语义澄清（生成依赖 ≠ 语义来源）
+
+```json
+// subtitle_n_003 资产
+{
+  "content": {
+    "text": "Claude Code 有六种权限模式",
+    "timing": [ { "start": 0.0, "end": 1.5 } ]
+  },
+  "generated_from": [ { "artifact": "audio_n_003", "version": 2 } ]
+}
+```
+
+- `generated_from` 记录的是**生成依赖**（哪个上游版本的变更会使本资产失效）——不是所有语义来源
+- subtitle 的生成依赖 = audio（script 变更 → audio 失效 → 链式传播到 subtitle）
+- 语义来源（script 文本）不写进 generated_from——否则 script 每个小改都直失效 subtitle，破坏链式传播
+
+### 4.3 依赖链（C-026）
+
+```
+ScriptStep
+    │
+    ├────→ Scene Artifact
+    │
+    └────→ Audio Artifact（generated_from: script）
+                 │
+                 ↓
+            Subtitle Artifact（generated_from: audio——非 script）
+```
+
+- **影响分析**（FIELD_IMPACT，面向用户）：narration → scene / audio / subtitle（完整下游展示，不改）
+- **依赖传播**（regeneration_plan BFS 沿 generated_from 边）：script v+1 → audio stale → subtitle stale（链式）
 
 ## 5. Voice Binding
 

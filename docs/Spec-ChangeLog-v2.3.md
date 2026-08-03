@@ -260,6 +260,25 @@
 类型: 边界冻结 | 涉及: UI-Interaction 第 8 章 / Runtime-State | 状态: ✅ 已登记（M1 Freeze） |
 ```
 
+**C-026 Audio Projection Boundary（媒体观察投影 ≠ 时间组合原语）**
+
+```
+现状: M2 Audio Runtime 引入 AudioSegment（audio 派生资产投影视图），
+      未来 M3/M4 易重新引入"AudioSegment 有 duration → 应该成为
+      Timeline 输入"的误解
+目标: 冻结——
+      AudioSegment is a media observation projection,
+      not a temporal composition primitive.
+      Audio actual_duration may inform downstream compilation,
+      but does not own ordering, placement, or synchronization.
+      Temporal composition belongs exclusively to Media Timeline.
+      （音频实际时长可作 Compiler 输入，不负责排列/定位/同步）
+      依赖链：script → {scene, audio} → subtitle（audio/scene 并行，
+      subtitle 的 generated_from = audio，非 script——字幕真实边界来自 TTS）
+类型: 边界冻结 | 涉及: M2-Audio-Runtime-Boundary / Runtime-State 2.1 |
+      状态: ✅ 已登记（M2 Architecture Review） |
+```
+
 ## 三、销账规则
 
 - 每项落回对应文档后，状态改为"已同步"并注明落回位置

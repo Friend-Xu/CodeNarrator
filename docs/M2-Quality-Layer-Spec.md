@@ -18,7 +18,7 @@
 ```json
 {
   "snapshot_id": "qs_001",
-  "belongs_to": { "artifact": "script", "version": 3 },
+  "belongs_to": { "artifact_id": "script", "artifact_version": 3 },
   "policy": "revision",
   "checked_at": "2026-08-03T11:00:00Z",
   "checks": [
@@ -32,7 +32,8 @@
 
 - **不是 Artifact**：用户不编辑它、不产生版本、不进入 stale 传播
 - **不属于 script 内容**：不污染 Artifact（"这个版本怎么样" ≠ "这个版本是什么"）
-- **belongs_to artifact_version**：绑定具体版本，版本变化 → 新 snapshot（快照不可变）
+- **belongs_to {artifact_id, artifact_version}**：绑定具体不可变版本；字段名对齐 M1 契约（与 generated_from 的 {artifact, version} 区分）
+- **不预留 scope 字段**（M2 裁决）：未来 step 级质量若出现（三种方案未定），按真实需求扩展，不为假设需求冻结数据模型（YAGNI）
 
 ### 生命周期
 
