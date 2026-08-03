@@ -20,6 +20,7 @@ EXPECTED_TOOLS = {
     "generate_audio", "generate_subtitle", "evaluate_quality",
     "propose_voice_identity", "accept_voice_identity", "propose_voice_expression",
     "accept_voice_expression", "propose_visual_direction", "accept_visual_direction",
+    "reject_proposal",
 }
 
 
@@ -361,17 +362,16 @@ def test_scene_revision_via_tool(tmp_path, monkeypatch):
     assert not r["ok"] and "已应用" in r["error"]
 
 
-def test_human_only_tools_annotated(tmp_path, monkeypatch):
-    """C-037 §6（Phase 1 伴生）：决策权工具标注存在（Tool availability ≠
-    Authority enforcement——防线 = UI 确认流 + MCP 权限系统）。"""
+def test_authority_mapping_complete(tmp_path, monkeypatch):
+    """C-037 §6（M3 Phase 4）：AUTHORITY 映射覆盖全部注册工具（无遗漏=无越权盲区）。"""
     monkeypatch.setattr(srv, "_workspace_dir", str(tmp_path / "ws"))
-    for name in srv.HUMAN_ONLY_TOOLS:
-        assert callable(getattr(srv, name)), f"{name} 未注册"
-        assert srv._is_human_only(name)
-    assert srv._is_human_only("propose_scene") is False  # 生成类不是 human-only
+    registered = {n for n in dir(srv) if callable(getattr(srv, n))
+                  and not n.startswith("_") and n in srv.AUTHORITY}
+    assert registered == EXPECTED_TOOLS, f"映射遗漏: {EXPECTED_TOOLS - registered}"
+    for t in EXPECTED_TOOLS:
+        assert srv.AUTHORITY[t] in ("human", "public")
+    assert srv._is_human_only("approve_step") is True
     assert srv._is_human_only("propose_outline") is False
-    assert srv._is_human_only("propose_voice_identity") is False
-    assert srv._is_human_only("propose_visual_direction") is False
 
 
 def test_voice_visual_via_tools(tmp_path, monkeypatch):

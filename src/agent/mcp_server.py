@@ -290,16 +290,36 @@ def reject_proposal(proposal_id: str, reason: str = "") -> str:
 # 候选暂存（A-007）：rewrite 产候选 → propose 合并（payload 承载）；会话级
 _candidates: dict = {}
 
-# C-037 §6（M3 Phase 1 伴生）：决策权工具标注——Tool availability ≠
-# Authority enforcement；防线 = UI 确认流（HTTP）+ MCP 权限系统（直连）
-HUMAN_ONLY_TOOLS = {"apply_revision", "apply_finalize", "approve_step",
-                    "select_outline", "reject_proposal", "accept_scene",
-                    "apply_scene_revision", "accept_voice_identity",
-                    "accept_voice_expression", "accept_visual_direction"}
+# C-037 §6（M3 Phase 4）：工具权限全量映射——Tool availability ≠
+# Authority enforcement。
+# human = 创作决策工具（Human only，经 UI 确认流 + server confirmed 校验 +
+# MCP 客户端权限）；public = 生成/观察/执行（AI/用户可触发）。
+AUTHORITY = {
+    # 决策（Human only）
+    "apply_revision": "human", "apply_finalize": "human", "approve_step": "human",
+    "select_outline": "human", "reject_proposal": "human", "accept_scene": "human",
+    "apply_scene_revision": "human", "accept_voice_identity": "human",
+    "accept_voice_expression": "human", "accept_visual_direction": "human",
+    # 素材决策（P1 契约：Agent 提出需求 + Human 响应）
+    "resolve_material_request": "human", "upload_material": "human",
+    # 生成 / 观察 / 执行（public）
+    "collect_material": "public", "create_project": "public", "open_project": "public",
+    "list_projects": "public", "list_material_requests": "public",
+    "propose_outline": "public", "write_script": "public",
+    "rewrite_script_step_narration": "public", "propose_revision": "public",
+    "propose_scene": "public", "propose_scene_revision": "public",
+    "propose_voice_identity": "public", "propose_voice_expression": "public",
+    "propose_visual_direction": "public", "render_preview": "public",
+    "propose_finalize": "public",
+    "generate_audio": "public", "generate_subtitle": "public",
+    "evaluate_quality": "public",
+}
+
+HUMAN_ONLY_TOOLS = {t for t, a in AUTHORITY.items() if a == "human"}
 
 
 def _is_human_only(name: str) -> bool:
-    return name in HUMAN_ONLY_TOOLS
+    return AUTHORITY.get(name) == "human"
 
 
 @mcp.tool()

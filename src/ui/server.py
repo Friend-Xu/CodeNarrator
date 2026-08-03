@@ -128,8 +128,14 @@ async def run_tool(name: str, body: dict) -> JSONResponse:
     fn = getattr(tools, name, None)
     if fn is None or not name.isidentifier() or name.startswith("_"):
         return JSONResponse({"ok": False, "error": f"未知工具: {name}"}, status_code=404)
+    # C-037 §6 执行拦截（M3 Phase 4）：human 工具必须经确认流（confirmed: true）
+    if tools.AUTHORITY.get(name) == "human" and body.get("confirmed") is not True:
+        return JSONResponse(
+            {"ok": False,
+             "error": f"human-only 工具 {name} 需要 confirmed: true（C-037：决策权归 Human）"},
+            status_code=403)
     try:
-        result = json.loads(fn(**body))
+        result = json.loads(fn(**{k: v for k, v in body.items() if k != "confirmed"}))
     except TypeError as e:
         return JSONResponse({"ok": False, "error": f"参数错误: {e}"}, status_code=400)
     except Exception as e:

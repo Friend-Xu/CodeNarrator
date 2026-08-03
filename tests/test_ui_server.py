@@ -43,7 +43,7 @@ def test_review_queue_after_accept(client, tmp_path):
     assert len(state["review_queue"]["required_review"]) >= 1
     assert state["review_queue"]["decision_history"] == []
 
-    client.post("/api/tools/select_outline", json={"version_index": 0})
+    client.post("/api/tools/select_outline", json={"version_index": 0, "confirmed": True})
     state = client.get("/api/state").json()
     hist = state["review_queue"]["decision_history"]
     assert len(hist) == 1
@@ -55,7 +55,7 @@ def test_voice_visual_projection(client, tmp_path):
     """M3 Phase 2：accept 后 /api/state 暴露 voice_identity / visual_direction。"""
     client.post("/api/tools/propose_voice_identity", json={})
     client.post("/api/tools/accept_voice_identity",
-                json={"proposal_id": "cr_voice_identity", "voice_id": "zh-CN-YunxiNeural"})
+                json={"proposal_id": "cr_voice_identity", "voice_id": "zh-CN-YunxiNeural", "confirmed": True})
     state = client.get("/api/state").json()
     assert state["voice_identity"]["identity"]["voice_id"] == "zh-CN-YunxiNeural"
 
@@ -63,13 +63,13 @@ def test_voice_visual_projection(client, tmp_path):
     src.write_text("# 主题\n\n正文。", encoding="utf-8")
     client.post("/api/tools/collect_material", json={"source_path": str(src)})
     client.post("/api/tools/propose_outline", json={"target_sec": 90})
-    client.post("/api/tools/select_outline", json={"version_index": 0})
+    client.post("/api/tools/select_outline", json={"version_index": 0, "confirmed": True})
     client.post("/api/tools/write_script", json={})
     p = client.post("/api/tools/propose_scene", json={"step_id": "n_001"}).json()
-    client.post("/api/tools/accept_scene", json={"proposal_id": p["proposal_id"]})
+    client.post("/api/tools/accept_scene", json={"proposal_id": p["proposal_id"], "confirmed": True})
     client.post("/api/tools/propose_visual_direction", json={})
     client.post("/api/tools/accept_visual_direction",
-                json={"proposal_id": "cr_visual_direction", "style": "minimal"})
+                json={"proposal_id": "cr_visual_direction", "style": "minimal", "confirmed": True})
     state = client.get("/api/state").json()
     assert state["visual_direction"]["style"] == "minimal"
 
@@ -80,7 +80,7 @@ def test_quality_projection_in_state(client, tmp_path):
     src.write_text("# 权限模式\n\n六种模式。", encoding="utf-8")
     client.post("/api/tools/collect_material", json={"source_path": str(src)})
     client.post("/api/tools/propose_outline", json={"target_sec": 90})
-    client.post("/api/tools/select_outline", json={"version_index": 0})
+    client.post("/api/tools/select_outline", json={"version_index": 0, "confirmed": True})
     client.post("/api/tools/write_script", json={})
     client.post("/api/tools/evaluate_quality", json={"artifact_id": "script"})
 
@@ -98,7 +98,7 @@ def test_media_serves_srt_for_subtitle(client, tmp_path, monkeypatch):
     src.write_text("# 主题\n\n正文。", encoding="utf-8")
     client.post("/api/tools/collect_material", json={"source_path": str(src)})
     client.post("/api/tools/propose_outline", json={"target_sec": 90})
-    client.post("/api/tools/select_outline", json={"version_index": 0})
+    client.post("/api/tools/select_outline", json={"version_index": 0, "confirmed": True})
     client.post("/api/tools/write_script", json={})
     client.post("/api/tools/generate_audio", json={"step_id": "n_001"})
     client.post("/api/tools/generate_subtitle", json={"step_id": "n_001"})
@@ -165,3 +165,29 @@ def test_tool_error_emits_error_event(client):
     r = client.post("/api/tools/propose_scene", json={"step_id": "n_001"})
     assert r.status_code == 200 and not r.json()["ok"]
     assert server._events[-1]["type"] == "ErrorOccurred"
+
+
+def test_human_tool_requires_confirmed(client):
+    """C-037 §6 执行拦截（M3 Phase 4）：human 工具无 confirmed → 403。"""
+    r = client.post("/api/tools/approve_step", json={"step_id": "n_001"})
+    assert r.status_code == 403
+    assert "confirmed" in r.json()["error"]
+    # public 工具不受拦截
+    r = client.post("/api/tools/propose_scene", json={"step_id": "n_001"})
+    assert r.status_code == 200
+
+
+def test_human_tool_passes_with_confirmed(client):
+    """confirmed: true → 放行（UI 确认流显式声明）。"""
+    from src.core.artifacts import ArtifactStore
+    store = ArtifactStore(str(server._store().root))
+    store.write("script", {"title": "t", "chapters": [{
+        "id": "c1", "title": "c", "purpose": "p", "duration_sec": 30,
+        "steps": [{"id": "n_001",
+                   "purpose": {"intent": "explain", "key_message": "k"},
+                   "narration": "x", "duration_sec": 8, "visual_hint": "卡"}]}]})
+    r = client.post("/api/tools/approve_step",
+                    json={"step_id": "n_001", "confirmed": True})
+    assert r.status_code == 200 and r.json()["ok"]
+    sc = store.read("script")
+    assert sc["content"]["chapters"][0]["steps"][0]["status"] == "approved"

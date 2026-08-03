@@ -295,7 +295,7 @@ function App() {
   }
   const confirmRevision = async () => {
     if (proposal?.proposal_id) {
-      await callTool('apply_revision', { proposal_id: proposal.proposal_id })
+      await callTool('apply_revision', { proposal_id: proposal.proposal_id, confirmed: true })
       setProposal(null)
     } else {
       emit(`Revision ProposalCreated · Step ${revisionStep}`, <EditNoteRounded />)
@@ -304,7 +304,7 @@ function App() {
   }
   const pendingRequestRef = useRef('')
   const materialAction = async (requestId: string, action: 'skip') => {
-    const r = await callTool('resolve_material_request', { request_id: requestId, action, note: '占位符渲染' })
+    const r = await callTool('resolve_material_request', { request_id: requestId, action, note: '占位符渲染', confirmed: true })
     if (r?.ok) emit(`MaterialRequest · ${requestId} skipped`, <ChevronRightRounded />)
     else emit(`MaterialRequest 失败：${r?.error ?? '后端不可达'}`, <ErrorOutlineRounded />)
   }
@@ -331,13 +331,13 @@ function App() {
   const onReference = (requestId: string) => { setReferenceTarget(requestId); setRefNote(''); setConfirm('reference') }
   const confirmReference = async () => {
     if (!referenceTarget) return
-    const r = await callTool('resolve_material_request', { request_id: referenceTarget, action: 'reference', note: refNote.trim() })
+    const r = await callTool('resolve_material_request', { request_id: referenceTarget, action: 'reference', note: refNote.trim(), confirmed: true })
     if (r?.ok) emit('MaterialRequest · 示意已记录', <AutoAwesomeRounded />)
     else emit(`提供示意失败：${r?.error ?? '后端不可达'}`, <ErrorOutlineRounded />)
     setConfirm(null); setReferenceTarget(null)
   }
   const confirmApprove = async () => {
-    const r = await callTool('approve_step', { step_id: selected })
+    const r = await callTool('approve_step', { step_id: selected, confirmed: true })
     if (r?.ok) emit(`Approval Confirmation · Step ${selected} approved`, <CheckCircleRounded />)
     else emit(`批准失败：${r?.error ?? '后端不可达'}`, <ErrorOutlineRounded />)
     setConfirm(null)
@@ -346,12 +346,12 @@ function App() {
     const creation = (proj?.pending_proposals ?? []).filter((p) => p.type === 'creation' && p.target?.artifact_id === 'outline')
     const idx = creation.findIndex((p) => p.proposal_id === proposalId)
     if (idx < 0) return
-    const r = await callTool('select_outline', { version_index: idx })
+    const r = await callTool('select_outline', { version_index: idx, confirmed: true })
     if (r?.ok) emit(`Outline Proposal accepted · v${r.version}`, <CheckCircleRounded />)
     else emit(`接受失败：${r?.error ?? '未知错误'}`, <ErrorOutlineRounded />)
   }
   const rejectOutline = async (proposalId: string) => {
-    const r = await callTool('reject_proposal', { proposal_id: proposalId })
+    const r = await callTool('reject_proposal', { proposal_id: proposalId, confirmed: true })
     if (r?.ok) emit('Outline Proposal rejected', <CloseRounded />)
     else emit(`拒绝失败：${r?.error ?? '未知错误'}`, <ErrorOutlineRounded />)
   }
@@ -386,7 +386,7 @@ function App() {
     else emit(`声音候选失败：${r?.error ?? '后端不可达'}`, <ErrorOutlineRounded />)
   }
   const confirmVoice = async (c: Candidate) => {
-    const r = await callTool('accept_voice_identity', { proposal_id: 'cr_voice_identity', voice_id: c.voice_id })
+    const r = await callTool('accept_voice_identity', { proposal_id: 'cr_voice_identity', voice_id: c.voice_id, confirmed: true })
     if (r?.ok) emit(`Voice Identity accepted · ${c.persona}`, <GraphicEqRounded />)
     else emit(`确认失败：${r?.error ?? '未知错误'}`, <ErrorOutlineRounded />)
     setVoiceOpen(false)
@@ -397,7 +397,7 @@ function App() {
     else emit(`视觉候选失败：${r?.error ?? '未知错误'}`, <ErrorOutlineRounded />)
   }
   const confirmVisual = async (c: Candidate) => {
-    const r = await callTool('accept_visual_direction', { proposal_id: 'cr_visual_direction', style: c.style })
+    const r = await callTool('accept_visual_direction', { proposal_id: 'cr_visual_direction', style: c.style, confirmed: true })
     if (r?.ok) emit(`Visual Direction accepted · ${c.style}`, <VisibilityRounded />)
     else emit(`确认失败：${r?.error ?? '未知错误'}`, <ErrorOutlineRounded />)
     setVisualOpen(false)
