@@ -367,21 +367,53 @@ def render_preview(step_id: str = "n_001") -> str:
 
 @mcp.tool()
 def propose_finalize() -> str:
-    """【高风险·两段式 propose】出片方案，等待确认（机制演示）。"""
-    import json
-    mat = _store().read("material")
-    title = mat["content"]["title"] if mat else "?"
-    return json.dumps({"need_user_confirm": True, "action": "finalize_project",
-                       "summary": f"将基于《{title}》锁定素材并生成最终产物",
-                       "risk": "high"}, ensure_ascii=False)
+    """【高风险·两段式 propose】出片方案，等待确认（Proposal 承载，E-001 不落资产）。
+
+    finalize 提案走 ProposalService（Human Approval 机制，C-020）；
+    只读当前资产版本清单，不修改任何 artifact。
+    """
+    try:
+        from src.services.finalize import dependencies
+        from src.services.proposal import ProposalService
+        store = _store()
+        mat = store.read("material")
+        title = mat["content"]["title"] if mat else "?"
+        deps = dependencies(store)
+        summary = f"将基于《{title}》锁定当前资产版本并导出最终产物（{len(deps)} 项依赖）"
+        svc = ProposalService(_workspace_dir)
+        svc.create({"proposal_id": "finalize_project", "type": "creation",
+                    "target": {"artifact_id": "final"},
+                    "change_summary": summary,
+                    "impact_set": [d["artifact"] for d in deps],
+                    "payload": {"title": title, "dependencies": deps}})
+        return json.dumps({"need_user_confirm": True, "proposal_id": "finalize_project",
+                           "summary": summary, "risk": "high", "dependencies": deps},
+                          ensure_ascii=False)
+    except Exception as e:
+        return _err(e)
 
 
 @mcp.tool()
-def apply_finalize() -> str:
-    """【高风险·两段式 apply】确认后应用。"""
-    import time
-    _store().write("finalized", {"status": "finalized", "ts": round(time.time(), 2)})
-    return _ok(status="finalized")
+def apply_finalize(proposal_id: str = "finalize_project") -> str:
+    """【高风险·两段式 apply】确认后创建 final 资产（版本化注册 + manifest 文件）。
+
+    先执行领域 apply（失败不落盘、不 transition——E-005），成功后再 accepted；
+    Artifact State 只有 draft|approved，失败属 Task/System 层 error。
+    """
+    try:
+        from src.services.finalize import apply_finalize
+        from src.services.proposal import ProposalService
+        svc = ProposalService(_workspace_dir)
+        prop = svc.get(proposal_id)
+        if prop["type"] != "creation" or prop["target"].get("artifact_id") != "final":
+            raise ValueError(f"非 finalize 提案: {proposal_id}")
+        if prop["status"] == "accepted":
+            raise ValueError(f"提案已应用: {proposal_id}")
+        r = apply_finalize(_store())  # 失败 → raise → 无资产落盘、无状态污染
+        svc.transition(proposal_id, "accepted")
+        return _ok(**r)
+    except Exception as e:
+        return _err(e)
 
 
 if __name__ == "__main__":

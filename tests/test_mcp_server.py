@@ -138,11 +138,22 @@ def test_rewrite_candidate_rejected_on_validation_fail(tmp_path, monkeypatch):
 
 
 def test_propose_finalize_two_phase(tmp_path, monkeypatch):
+    """M2 Commit 6：propose 不落资产（E-001）→ apply 创建 final 资产（E-002）。"""
     monkeypatch.setattr(srv, "_workspace_dir", str(tmp_path / "ws"))
+    store = srv._store()
+    store.write("material", {"title": "权限模式教程"})
+    store.write("scene", {"type": "statement", "step_id": "n_001"})
+
     prop = json.loads(srv.propose_finalize())
     assert prop["need_user_confirm"] and prop["risk"] == "high"
-    r = json.loads(srv.apply_finalize())
-    assert r["ok"] and r["status"] == "finalized"
+    assert store.current_version("final") == 0  # E-001：propose 不落资产
+
+    r = json.loads(srv.apply_finalize(prop["proposal_id"]))
+    assert r["ok"] and r["artifact_id"] == "final" and r["version"] == 1
+    assert store.read("final")["status"] == "approved"
+
+    r = json.loads(srv.apply_finalize(prop["proposal_id"]))  # 重复 apply → 拒绝
+    assert not r["ok"] and "已应用" in r["error"]
 
 
 def test_approve_step_no_version_bump_no_false_stale(tmp_path, monkeypatch):

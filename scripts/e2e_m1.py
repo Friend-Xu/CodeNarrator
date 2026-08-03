@@ -170,7 +170,21 @@ def main() -> int:
     assert "score" not in r and "level" not in r  # 不做评分/分级
     print(f"[7] QualitySnapshot：{r['snapshot_id']} → {r['warning_count']} warnings（观察非阻断）")
 
-    print("\n✅ M1 端到端验收通过：一篇文章 → 脚本 + 每步预览 + 三指标 + Revision Cost + Media 链 + Quality 观察")
+    # 8. Export 两阶段事务（M2 Commit 6：propose 不落资产 → apply 创建 final 注册）
+    before = {a: tools._store().current_version(a) for a in tools._store().all_artifacts()}
+    r = j(tools.propose_finalize)
+    assert r["need_user_confirm"] and r["risk"] == "high"
+    after = {a: tools._store().current_version(a) for a in tools._store().all_artifacts()}
+    assert before == after, "E-001：propose_finalize 不落资产"
+    r = j(tools.apply_finalize, r["proposal_id"])
+    assert r["ok"] and r["artifact_id"] == "final" and r["version"] == 1
+    fin = tools._store().read("final")
+    assert fin["status"] == "approved"  # apply 即 Human 确认
+    assert fin["generated_from"]  # E-003：依赖边带版本
+    assert (tools._store().root / fin["content"]["path"]).exists()  # 版本化 manifest
+    print(f"[8] Export：propose 无变化 → final v1（{len(fin['generated_from'])} 项依赖注册）")
+
+    print("\n✅ M1 端到端验收通过：一篇文章 → 脚本 + 每步预览 + 三指标 + Revision Cost + Media 链 + Quality 观察 + Export 事务")
     return 0
 
 
