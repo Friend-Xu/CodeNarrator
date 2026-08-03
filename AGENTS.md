@@ -5,97 +5,68 @@
 ```
 CodeNarrator/
 ├── src/
-│   ├── collector/        # Git clone + file extraction → SourceBundle
-│   ├── understanding/    # LLM analysis + heuristic fallback
-│   ├── planner/          # Audience-aware chapter generation
-│   ├── builder/          # Scene construction with evidence
-│   ├── ir/               # PresentationIR assembly + JSON export
-│   ├── pipeline/         # State-machine pipeline orchestration
-│   ├── adapters/html/    # HTML renderer (CSS vars + 4 themes)
-│   ├── llm/              # Provider abstraction (Anthropic/AgentSDK/Ollama)
-│   ├── models/           # Pydantic data classes (IR, scenes, errors)
-│   ├── ui/               # PySide6 GUI (pages, widgets, workers)
-│   ├── cli.py            # Click CLI entry point
-│   └── config.py         # Env-var-driven configuration
-├── tests/                # Pytest test suite
-├── python/               # Embedded Python 3.10.11 runtime
-├── scripts/              # Utility scripts
-└── output/               # Default output directory
+│   ├── core/             # Artifact Runtime（C-010 正式契约）+ IR 模型 + Scene IR（6 类 tagged union）
+│   ├── services/         # Core Services：素材收集 / 大纲 3 版 / 脚本 / 场景规划（字段级影响映射）
+│   ├── agent/            # MCP 工具集（propose→apply 两段式；Agent 编排取代 v1 流水线）
+│   ├── renderers/        # Scene 渲染器（registry + templates + design tokens，HtmlRenderer）
+│   ├── ui/               # server.py：FastAPI + SSE 事件桥（/api/state 投影、/api/tools、/api/events）
+│   ├── modules/          # v1 模块（audio_pipeline / exporter 等，方案书第十一章 保留重构，M2 使用）
+│   ├── llm/              # Provider 抽象（Anthropic / AgentSDK / Ollama）
+│   ├── models/           # 旧数据模型（部分保留重构中）
+│   ├── utils/            # 质量单点逻辑（防伪 / JSON 解析 / 指令护栏）
+│   ├── prompts/          # LLM 提示词
+│   ├── main.py           # 最小 CLI：verify（M1 端到端验收）
+│   └── config.py         # 环境变量驱动配置
+├── GUI/                  # React + Vite + TypeScript 前端（对接 src/ui/server.py）
+├── docs/                 # 四层规格：方案书 v2.3 / UserWorkflow / Runtime-State / UI-Interaction
+├── scripts/              # e2e_m1.py（M1 端到端验收：三指标 + Revision Cost）
+├── tests/                # 228 tests
+├── python/               # 嵌入版 Python 3.10.11（隔离运行时）
+└── workspace/            # 运行时工作区（gitignore，不入库）
 ```
 
 ## Build, Test, and Development Commands
 
 ```bash
-# Run all tests
-python/python.exe -m pytest tests/ -v
+# 运行全部测试
+python/python.exe -m pytest tests/ -q
 
-# Run a single test file or test case
-python/python.exe -m pytest tests/test_models.py -v
-python/python.exe -m pytest tests/test_models.py::TestResolveStyle -v
+# 单个测试文件
+python/python.exe -m pytest tests/test_mcp_server.py -v
 
-# Filter tests by keyword
-python/python.exe -m pytest tests/ -v -k "fallback"
+# M1 端到端验收（模板确定性模式，无需 API Key）
+python/python.exe -c "import sys; sys.path.insert(0, '.'); from src.main import cli; cli()" -- verify
 
-# Compile a repo (CLI)
-python/python.exe -c "import sys; sys.path.insert(0, '.'); from src.cli import main; main()" -- compile https://github.com/user/repo --theme dark-tech
+# M1 端到端验收（真实 LLM）
+python/python.exe -c "import sys; sys.path.insert(0, '.'); from src.main import cli; cli()" -- verify --live
 
-# Install a new dependency into the embedded Python
+# 启动工作台后端（FastAPI + SSE，GUI build 产物挂载于 /）
+CODENARRATOR_WORKSPACE="workspace/permission_modes" python/python.exe -m src.ui.server
+
+# 前端构建（GUI/ 目录下）
+cd GUI && npm run build
+
+# 安装新依赖到嵌入版 Python
 python/python.exe -m pip install <package> --target python/Lib/site-packages
 ```
 
-The embedded Python at `python/python.exe` is fully isolated from the system Python. All dependencies live inside `python/Lib/site-packages/`.
+## Architecture Overview (v2.3)
 
-## Coding Style & Naming Conventions
+数据流：**素材 → 大纲（3 版提案 → 确认）→ 脚本 → 每步 Scene + 预览 → 修订（propose → apply）**，
+全程经 MCP 工具集由 Agent 编排；GUI 通过 FastAPI + SSE 事件桥消费 Runtime 投影。
 
-- **Language**: Python 3.10.11. No `match`/`case` syntax.
-- **Indentation**: 4 spaces. No tabs.
-- **Naming**: `snake_case` for modules/functions/variables; `PascalCase` for classes; `UPPER_CASE` for module-level constants.
-- **Docstrings**: Google-style on every public module, class, and function.
-- **Imports**: Standard library → third-party → local (`src.*`). Explicit relative imports within `src/` packages.
-- **Type hints**: Required on all public function signatures. Use `Optional`, `Union`, `dataclass` and Pydantic models.
-- **No formatter/linter configured** yet — plan to add `ruff` or `black`.
-
-## Testing Guidelines
-
-- **Framework**: Pytest with `conftest.py` injecting the project root into `sys.path`.
-- **Naming**: `test_<module>.py` files, `Test`-prefixed classes, `test_`-prefixed functions.
-- **Coverage**: Target 80%+ line coverage. Focus on models, pipeline stages, and fallback paths.
-- **Organization**: One test file per source package, each mapping to a single `src/` module.
-- Run tests before every commit with `python/python.exe -m pytest tests/ -v`.
-
-## Commit & Pull Request Guidelines
-
-- **Commit format**: `type: description` — e.g. `feat: add PySide6 GUI`, `fix: handle empty repo`.
-- **History**: Small, atomic commits following conventional commits.
-- **PR descriptions**: Include a summary of changes, linked issues, and a checklist (tested, no regressions, docs updated).
-- **Screenshots**: Required for UI changes (attach before/after images of the PySide6 interface).
-
-## Configuration
-
-All settings are driven by environment variables (see `src/config.py`):
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `LLM_PROVIDER` | `anthropic` | LLM backend (`anthropic`, `agent_sdk`, `ollama`) |
-| `ANTHROPIC_API_KEY` | — | Required for Claude API / Agent SDK |
-| `ANTHROPIC_MODEL` | `claude-sonnet-4-6` | Model name |
-| `OLLAMA_MODEL` | `qwen2.5:7b` | Local Ollama model |
-| `COMPILER_MAX_RETRIES` | `3` | LLM call retry limit |
-| `COMPILER_OUTPUT_DIR` | `output` | Output directory for compiled presentations |
-
-## Architecture Overview
-
-The data flow is: **GitHub URL → SourceBundle → ProjectUnderstanding → Outline → Scene[] → PresentationIR → HTML**.
-
-Five-layer LLM constraint system: (1) Pydantic type validation, (2) code-layer hard checks, (3) retry feedback loop, (4) plan-before-output prompts, (5) heuristic/template fallback. This ensures valid outputs even when LLM calls fail.
+关键契约：
+- **Artifact Runtime（C-010）**：字段无下划线；`generated_from` 携带版本 `{artifact, version}`；stale 纯计算（单跳语义），UI 不自行计算
+- **投影原则**：UI 只读派生（`/api/state`），写操作只经工具动作接口（`/api/tools/<name>`）
+- **两段式 Approval Transaction**：`propose_*` 不落盘 → `apply_*` 确认后 v+1
+- **Revision Cost**：单步反馈只重生成该步下游（字段级影响映射：narration → scene/audio/subtitle）
+- **Scene IR**：6 类 tagged union（statement/comparison/code/flow/timeline/summary），与 renderer 注册表对齐（生成的东西必须能渲染）
 
 ## Agent-Specific Instructions
 
-`AGENTS.md` is also read by AI coding agents working on this repo. Key notes:
-
-- **Embedded Python**: Always use `python/python.exe` — never the system Python. The project root is not on `sys.path` by default; inject it via `sys.path.insert(0, '.')` in one-liners, or rely on `conftest.py` for tests.
-- **CLI**: The Click CLI entry is `src/cli.py`. Use the one-liner pattern `python/python.exe -c "import sys; sys.path.insert(0, '.'); from src.cli import main; main()"` to invoke it.
-- **Config**: Global config lives in `~/.codenarrator/config.json`. Manage it with `python/python.exe -c "..." -- config show` or `config set`.
-- **GUI**: The PySide6 GUI starts via `启动UI.bat` or `python/python.exe -c "from src.ui.app import main; main()"`.
-- **Chinese output**: The default presentation language is `zh-CN`. LLM prompts and UI labels are primarily Chinese.
-- **Tests**: Source test files under `tests/` are `.py` files. Currently only `tests/__init__.py` exists on disk (compiled `.pyc` files remain from prior runs). When adding tests, create `tests/test_<module>.py` — `conftest.py` handles the path setup automatically.
+- **嵌入版 Python**：一律用 `python/python.exe`，勿用系统 Python；一行命令需 `sys.path.insert(0, '.')`（嵌入版不含当前目录），测试靠 conftest.py
+- **CLI 入口**：`src/main.py` 只有 `verify` 命令（v1 compile/review 已随 Phase 3 处置移除）
+- **后端**：`src/ui/server.py` 启动 FastAPI（127.0.0.1:8000），GUI 数据层对接该地址
+- **中文输出**：默认演示语言 zh-CN；LLM 提示词与 UI 标签以中文为主
+- **E2E_TEMPLATE**：设置该环境变量 → e2e_m1 走模板确定性模式；不设 → 走真实 LLM（config 路由）
+- **测试**：每个新 MCP 工具 / Service 配单测（参考 test_mcp_server.py / test_services_*），改动后跑全量
