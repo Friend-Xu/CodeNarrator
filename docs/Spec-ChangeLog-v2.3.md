@@ -501,6 +501,130 @@
       | 状态: ✅ 已冻结（用户裁决 2026-08-03） |
 ```
 
+**C-036 Proposal Dependency Direction（Proposal 依赖方向——M3 冻结）**
+
+```
+现状: 生成点之间存在隐式执行顺序（scene→visual→voice），易被误认为
+      Proposal 级依赖链——Proposal→Proposal 会造成 pending decision
+      graph（cascade accept/reject + partial approval = 第二套状态机）
+目标: 冻结 DAG 形态——星型为主 + 单链（跟随语义归属，非执行顺序）:
+      Confirmed Storyboard Unit
+            ├── Scene Proposal ──→ Visual Direction Proposal（依赖
+            │                      confirmed scene——视觉是 scene 的
+            │                      视觉化）
+            └── Voice Proposal（并行——voice 语义来源是 script step
+                                narration，不是 scene）
+      Proposal Dependency Graph follows semantic ownership,
+      not execution order.（执行顺序不是依赖关系）
+      Rule 1 — Proposal Input Boundary:
+        MAY consume: Confirmed Artifact | Derived Projection |
+          System Configuration | Explicit User Intent
+        MUST NOT consume: Pending Proposal Payload | Rejected
+          Proposal | Hidden Candidate
+        User Intent 是 Decision Trigger 不是 Decision Source——
+        意图必须经 Candidate → Proposal → Artifact 流程，禁止绕过
+        Proposal 直达 Artifact
+      Rule 2 — Proposal Independence:
+        A Proposal cannot become another Proposal's dependency.
+        （Proposal → Proposal 禁止）
+      Rule 3 — Candidate Isolation:
+        Candidate generation may explore alternatives internally
+        （candidate ↔ candidate 生成阶段参考允许）；
+        Candidate relationships: transient / non-persistent /
+        non-authoritative——禁止候选落持久化依赖
+      Rule 4 — Artifact Version Confirmation Boundary:
+        Only confirmed Artifact Version creates cross-stage
+        dependency. Proposal → Human Decision → Artifact Version
+        → next Proposal input（Artifact Version 是唯一跨阶段确认边界）
+      Rejected Proposal 拆分:
+        A. Rejected 不可作为依赖输入（历史决策结果非创作输入）
+        B. Rejected Feedback 可进入重生成: Rejected → User Feedback
+           → Candidate Generation → New Proposal（必须经 Candidate，
+           禁止旧 payload 直接复制为新 Proposal——防隐式继承）
+      Runtime Constraints（实现边界，非 API/类名——阻止错误实现）:
+        RC-1 No Proposal Dependency Graph: Proposal dependency is
+             represented by confirmed artifact references
+             （consumes: [{artifact, version}]），not Proposal-to-
+             Proposal edges. Proposal 是 Runtime Entity，Artifact
+             Version 才是跨阶段稳定锚点。Proposal dependency is
+             acyclic by construction because dependencies terminate
+             at Artifact Version, not Proposal nodes.
+        RC-2 Dependency Validation: Proposal 创建前必须验证每个
+             consumes——artifact exists AND version exists AND
+             version is confirmed；否则 Proposal creation rejected
+             （reason: unconfirmed_dependency——不是生成失败，
+             是 Proposal 不成立）
+        RC-3 Stale Propagation: 沿用 M2 单跳语义——锚点版本差 →
+             proposal.input_stale=true；禁止级联失效
+             （scene changed → 只标依赖它的提案 input_stale，
+             不 invalidate voice/outline）
+        RC-4 Blocked Proposal Forbidden: 不存在 Proposal.status =
+             blocked——等待依赖属于 Generation Scheduler 职责，
+             不是 Proposal Lifecycle（blocked 等价偷偷引入
+             Workflow Engine）
+        RC-5 Candidate Before Confirmation: 允许 transient preview
+             （基于候选的临时渲染，不持久化）；禁止 Candidate →
+             persist → Proposal（候选不是 Runtime Entity）
+        RC-6 冻结句: A future decision cannot exist before its
+             decision anchor exists.（未来决策不能先于语义锚点——
+             Visual 未确认 Scene 时不创建 Proposal，等锚点 confirmed
+             触发生成）
+类型: 边界冻结（M3 Review-03） | 涉及: Runtime-State / UI-Interaction
+      | 状态: ✅ 已冻结（用户裁决 2026-08-03） |
+```
+
+**C-037 Decision Authority Boundary（决策权边界——M3 冻结）**
+
+```
+现状: 语义规则已冻结"AI 不能 approve/apply"，但工具层无执行——
+      所有 MCP 工具 @mcp.tool() 平权注册，Tool availability ≠
+      Authority enforcement（AI 理论可全链 rewrite→propose→apply
+      自我完成修订）
+目标: 冻结——
+      1. Authority Model（权力三分 + 中性两类）:
+         Power-bearing: Generation / Execution / Decision
+         Non-authoritative: Observation / Analysis
+         AI: Observation + Analysis + Generation
+         Runtime: Execution（under policy）
+         Human: Decision
+         四句 invariant（审计检查点）:
+         Observation does not mutate.
+         Analysis does not decide.
+         Generation does not approve.
+         Execution does not own intent.
+      2. Ownership Rule: Human owns Decision; Runtime executes
+         policy; AI generates and analyzes.
+      3. AI Boundary（永不拥有）: No approve / No reject creative
+         choice（AI rejection ❌，Constraint rejection ✅——规则
+         拦截是 Rule Enforcement 不是 AI Decision）/ No define
+         intent / No direct artifact mutation.
+      4. Runtime Boundary: Validate / Execute approved|system
+         policy actions / Rule rejection ≠ AI rejection.
+      5. Delegation Boundary: Future extension only——C-030 枚举
+         {human, system_default, rule} 不扩展（delegated_policy
+         是候选注记，与 system_default 区分：system_default =
+         系统设计时用户批准的 policy；delegation = 用户显式转移
+         决策范围）。Delegation never grants AI ownership——主体
+         仍是 Human delegated Runtime policy。未来实现走 F-series。
+      6. Tool Authority Mapping（Implementation Note）:
+         Tool availability ≠ Authority enforcement.
+         propose/rewrite → Generation（AI/User）
+         validate → Analysis/Rule（Runtime）
+         apply → Execution（Authorized Runtime；apply ≠ Decision，
+           但 unauthorized apply = authority violation）
+         approve/select → Decision（Human only）
+         实现约束: 工具元数据 authority_required:
+         human | runtime | public；MCP gateway 拒绝非法调用方；
+         UI 保留现有 human confirmation flow。
+      7. Edge Cases: validator rejection（规则非 AI）/ auto_apply
+         （system_default applied ≠ AI accepted，AI 未参与
+         accept/reject）/ execution-only artifact（subtitle 等：
+         无 Proposal 无 Approval）/ future delegation（候选）。
+类型: 边界冻结（M3 Review-04） | 涉及: Runtime-State / UI-Interaction
+      | 状态: ✅ 已冻结（用户裁决 2026-08-04）；§6 实现落点待
+      Implementation Alignment Audit 核验 |
+```
+
 ## 三、销账规则
 
 - 每项落回对应文档后，状态改为"已同步"并注明落回位置

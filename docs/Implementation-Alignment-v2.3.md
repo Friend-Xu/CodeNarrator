@@ -23,3 +23,4 @@
 - **M1 实现边界**：见 UI-Interaction v2.3 第 8 章（✅ 5 项 / ❌ 7 项清单）
 - **P1 实现边界**：MaterialRequest 三动作（upload/reference/skip）为唯一闭环；不做素材搜索/评分/自动规划（C-018）
 - **旧代码弃用范围**：方案书第十一章（待定——2026-08-03 决议：先 Target Architecture 再 Migration Strategy，代码处置策略确认后补充）
+| C-021 | MCP 工具层（C-037 §6 实现落点） | 22 个工具 @mcp.tool() 平权注册，无 authority 区分；绕过路径存在：AI 可全链 rewrite→propose→apply 自完成修订；approve_step / select_outline / reject_proposal 为决策动作无调用方校验 | 工具元数据 authority_required: human\|runtime\|public；human-only（apply_revision / apply_finalize / approve_step / select_outline / reject_proposal）经 UI 确认流（HTTP）+ MCP 权限系统（直连）双防线；Tool availability ≠ Authority enforcement | ⏳ 已登记（C-037 落档 2026-08-04；M3 实现时标注 + 防线显式化；不引入 caller context 身份层——单用户本地架构 YAGNI） |
