@@ -300,12 +300,23 @@ normal | error
 ### 5.1 Proposal Entity
 
 ```
-字段：proposal_id, type(creation|revision), target, change_summary,
-      scope(step|chapter|document), impact_set, status
+字段：proposal_id, type(creation|revision),
+      target{artifact_id, step_id, field}, change_summary,
+      scope(step|chapter|document), impact_set,
+      candidate{old_value, new_value}, validation, status
 
 生命周期：
 created → proposed → accepted / rejected → discarded
 ```
+
+- **candidate / validation（A-007）**：修订提案附带候选值与约束检查结果
+  - `target` 结构化定位：artifact_id（如 script）+ step_id（嵌套资产定位键）+ field
+  - `candidate`：old_value（当前值）→ new_value（候选值）；LLM 只产候选，不落盘
+  - `validation` 语义分级（不虚假自动化 NO_INVENTED_CONTENT）：
+    `entity_integrity` / `numeric_integrity` / `length_check` 确定性（pass）；
+    `style_check` 半确定（warn）；`source_constraint` = checked（prompt 级约束 +
+    人审兜底，不作语义判定）
+  - 候选不携带模型内部评价（无 confidence / ai_reason）；校验失败 → 不产出提案
 
 - **M1：会话级存在**（存于 Session Snapshot 的 pending_proposals），不落盘
   - accepted → 应用 → 资产新版本（Workflow 8.3）

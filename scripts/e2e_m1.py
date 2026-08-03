@@ -89,9 +89,18 @@ def main() -> int:
     print(f"[4] 场景 ×{len(scene_types)} + 预览 ×{len(scene_types)} "
           f"→ types={sorted(set(scene_types))}")
 
-    # 5. 单步反馈 → 提案 → 确认（Revision Cost）
+    # 5. 单步反馈 → 候选生成（A-007）→ 提案 → 确认（Revision Cost）
     target = steps[1]["id"]
-    prop = j(tools.propose_revision, target, "narration", "这个模式的重点是权限边界，记住就好。")
+    r = j(tools.rewrite_script_step_narration, target, "更口语化")
+    assert r["ok"], f"候选生成失败: {r.get('error')}"
+    assert r["candidate"]["old_value"] == r["candidate"]["new_value"]  # 模板模式 → 候选=原文
+    assert r["validation"]["entity_integrity"] == "pass"
+    assert r["validation"]["source_constraint"] == "checked"
+    assert "warning" in r and "模板模式" in r["warning"]
+    prop = j(tools.propose_revision, target, "narration", r["candidate"]["new_value"])
+    assert prop["need_user_confirm"]
+    assert prop["target"] == {"artifact_id": "script", "step_id": target, "field": "narration"}
+    assert prop["candidate"]["old_value"] == prop["candidate"]["new_value"]  # 候选随提案承载
     before = {a: tools._store().current_version(a) for a in tools._store().all_artifacts()}
     j(tools.apply_revision, prop["proposal_id"])
     plan = tools._store().regeneration_plan("script")

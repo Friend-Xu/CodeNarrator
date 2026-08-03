@@ -9,6 +9,7 @@ Feedback Impact（字段级映射优先）：改 narration → scene/audio/subti
 
 from src.core.artifacts import ArtifactStore
 from src.core.models import Chapter, Script, ScriptStep, StepPurpose
+from src.utils.llm_text import rewrite_with_guard
 
 STEP_FIELDS = {"narration", "visual_hint", "duration_sec"}
 
@@ -53,31 +54,17 @@ def _build_step(ch: dict, i: int, llm, global_no: int) -> ScriptStep:
 
 
 def _narration(title: str, i: int, llm) -> str:
-    if llm is not None:
-        prompts = [
+    return rewrite_with_guard(
+        llm,
+        system=("你是技术讲解脚本作者。要求：口语化、不超过 60 字、"
+                "禁书面词（该/需/进行/由于）。"),
+        prompts=[
             (f"直接输出章节《{title}》第 {i} 点的口播文案正文，"
              "不要复述要求，不要任何前言或解释。输出语言必须是中文。"
              "示例输出：『权限模式一共六种，按你的工作流选一种就行。』"),
             f"写一句中文口播：{title} 第 {i} 点。只输出这句话本身。",
-        ]
-        for p in prompts:
-            try:
-                resp = llm.chat(messages=[{"role": "user", "content": p}],
-                                system=("你是技术讲解脚本作者。要求：口语化、不超过 60 字、"
-                                        "禁书面词（该/需/进行/由于）。"),
-                                max_tokens=300)
-                text = resp.strip().strip("\"'")
-                # 防御：模型复述指令/元思考（中英文）→ 换更短 prompt 重试
-                if any(mark in text for mark in ("用户要求", "我们需要理解", "技术讲解脚本作者",
-                                                 "直接输出", "示例输出",
-                                                 "The user wants", "I need to", "Directly output",
-                                                 "write the oral")):
-                    continue
-                if text:
-                    return text
-            except Exception:
-                continue
-    return f"这一点的关键是：{title} 的第 {i} 个要点，记住核心用法就够了。"
+        ],
+        fallback=f"这一点的关键是：{title} 的第 {i} 个要点，记住核心用法就够了。")
 
 
 def impact_analysis(step_id: str, field: str) -> list[str]:
@@ -87,16 +74,22 @@ def impact_analysis(step_id: str, field: str) -> list[str]:
     return FIELD_IMPACT[field]
 
 
-def propose_revision(store: ArtifactStore, step_id: str, field: str, value) -> dict:
-    """【propose 端】修订提案：影响分析 + 变更摘要，不落盘。"""
+def propose_revision(store: ArtifactStore, step_id: str, field: str, value,
+                     candidate=None, validation=None) -> dict:
+    """【propose 端】修订提案：影响分析 + 变更摘要，不落盘。
+
+    candidate/validation（A-007）：候选值与约束检查结果随提案承载，
+    由候选生成器产出后透传，供 Change Preview 展示（不携带模型内部评价）。
+    """
     impact = impact_analysis(step_id, field)
     return {
         "proposal_id": f"rev_{field}_{step_id}",  # 解析：rsplit("_", 2) → field, step_id
         "type": "revision",
-        "target": step_id,
-        "field": field,
+        "target": {"artifact_id": "script", "step_id": step_id, "field": field},
         "change_summary": f"{field} 改写: {str(value)[:40]}",
         "impact_set": impact,
+        "candidate": candidate,
+        "validation": validation,
     }
 
 

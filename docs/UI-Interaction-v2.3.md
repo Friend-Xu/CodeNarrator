@@ -195,12 +195,19 @@ UI 不制造新概念：Proposal / MaterialRequest / AssetRequirement / stale �
         ↓
 浮层输入（意图 + 约束，如"更像 YouTube 风格" / "缩短"）
         ↓
+Candidate Generation（LLM 产候选：old/new 对照 + 约束检查结果，A-007）
+        ↓
 Change Preview（影响范围投影：该步 scene/audio/subtitle…）
         ↓
 确认 → 产生 Revision Proposal → 应用 → 新版本
 ```
 
 - 输入是**修订请求**，不是编辑框；浮层不持久化为对话
+- **候选生成（A-007）**：意图 → LLM 只产候选（不落盘），随 Proposal 展示 old/new 对照与 validation 结果；候选不携带模型内部评价（无 confidence / ai_reason）
+- **禁止项**（防止架构破坏的快捷路径）：
+  - 禁止将用户输入直接写入 Artifact content
+  - 禁止将 LLM 输出直接替换当前版本
+  - 禁止跳过 Proposal → Approval
 - 已确认步被波及时：显示"待确认重写"投影，需用户确认才执行
 
 ### 5.2 Approval Pattern（确认，对应 WF-8）
@@ -273,9 +280,9 @@ MaterialRequestCard
 | 段 | 内容 |
 |----|------|
 | Purpose | 修改确认前展示影响范围（Change Preview，Workflow 4.3） |
-| Input | Impact Set（3.4 计算：受影响资产清单 + 再生成范围） |
-| Display | 受影响资产列表、范围（step/chapter/document） |
-| Allowed | 确认 / 取消 |
+| Input | Impact Set（3.4 计算：受影响资产清单 + 再生成范围）+ candidate（old/new 对照 + validation 结果，A-007） |
+| Display | 受影响资产列表、范围（step/chapter/document）+ 候选对照（old → new）与 validation 徽章（pass / warn / checked） |
+| Allowed | 确认 / 取消 / 重新生成候选 |
 | Forbidden | 修改影响集（只读投影） |
 
 ### 6.5 PreviewCanvas
@@ -409,18 +416,26 @@ MaterialRequestCard
 ```
 
 ```json
-// Runtime 视图（Proposal 会话态）
+// Runtime 视图（Proposal 会话态，A-007）
 {
   "proposal_id": "p_123",
   "type": "revision",
-  "target": "n_003",
+  "target": { "artifact_id": "script", "step_id": "n_003", "field": "narration" },
   "change_summary": "narration 改写：更像 YouTube 风格",
-  "impact_set": ["scene_003", "audio_003", "subtitle_003"]
+  "impact_set": ["scene_003", "audio_003", "subtitle_003"],
+  "candidate": { "old_value": "…", "new_value": "…" },
+  "validation": {
+    "entity_integrity": "pass", "numeric_integrity": "pass",
+    "length_check": "pass", "style_check": "warn",
+    "source_constraint": "checked"
+  }
 }
 ```
 ```
 // UI 投影
 ProposalCard p_123（修订）
+narration: "…" → "…"
+validation：实体✓ 数字✓ 长度✓ 风格⚠ 源约束已检查
 影响：scene_003 / audio_003 / subtitle_003
-[接受] [拒绝] [附修改要求]
+[接受] [拒绝] [附修改要求] [重新生成候选]
 ```

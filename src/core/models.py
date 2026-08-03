@@ -1,9 +1,11 @@
 """IR 模型（Artifact 层，无业务）— 对齐方案书第七章 / Runtime-State v2.3.1。
 
 Script 是第一公民：步 = 最小创作单元（narration + purpose + visual_hint + duration + audio 指针）。
+Proposal 系列为 Runtime Entity（A-007）：会话态，不落盘。
 """
 
 from pydantic import BaseModel, ConfigDict, Field
+from typing import Literal
 
 INTENTS = ("explain", "compare", "show_impl", "show_relation", "show_evolution", "recap")
 INTENT_PATTERN = "^(" + "|".join(INTENTS) + ")$"
@@ -89,3 +91,50 @@ class Script(BaseModel):
     title: str
     series_id: str = ""  # 系列预留
     chapters: list[Chapter] = Field(min_length=1)
+
+
+# ── Runtime Entity（A-007）：Revision Proposal 契约，会话态不落盘 ──────────
+
+
+class RevisionValidation(BaseModel):
+    """约束检查结果（语义分级：确定性 pass/fail；style 半确定 warn；source 仅 checked）。
+
+    不虚假自动化 NO_INVENTED_CONTENT：source_constraint 恒为 "checked"
+    （prompt 级约束已应用），语义真实性由人审兜底。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    entity_integrity: Literal["pass", "fail"]
+    numeric_integrity: Literal["pass", "fail"]
+    length_check: Literal["pass", "fail"]
+    style_check: Literal["pass", "warn"]
+    source_constraint: Literal["checked"] = "checked"
+
+
+class RevisionCandidate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    old_value: str
+    new_value: str
+
+
+class RevisionTarget(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    artifact_id: str  # 资产类型（如 script）；step 是嵌套资产，定位键是 step_id
+    step_id: str
+    field: str
+
+
+class RevisionProposal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    proposal_id: str
+    type: Literal["creation", "revision"] = "revision"
+    target: RevisionTarget
+    change_summary: str
+    impact_set: list[str] = Field(default_factory=list)
+    candidate: RevisionCandidate | None = None
+    validation: RevisionValidation | None = None
+    status: Literal["created", "proposed", "accepted", "rejected", "discarded"] = "proposed"

@@ -1,12 +1,14 @@
 """MCP 工具薄壳（Core Services 的协议层，不写业务）— 对齐拆解 step 7 / 方案书第八章。
 
 工具：collect_material / propose_outline / select_outline / write_script /
-propose_revision（两段式 propose 端）/ apply_revision（apply 端）/
-plan_scene / render_preview / propose_finalize / apply_finalize（高风险两段式演示）。
+rewrite_script_step_narration（候选生成 A-007）/ propose_revision（两段式 propose 端）/
+apply_revision（apply 端）/ plan_scene / render_preview /
+propose_finalize / apply_finalize（高风险两段式演示）。
 
 workspace 每项目一目录：环境变量 CODENARRATOR_WORKSPACE 或 --workspace。
 """
 
+import json
 import os
 import sys
 from pathlib import Path
@@ -16,6 +18,7 @@ from mcp.server.fastmcp import FastMCP
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from src.core.artifacts import ArtifactStore
+from src.core.models import RevisionProposal
 from src.renderers.html.registry import HtmlRenderer
 
 mcp = FastMCP("code_narrator")
@@ -104,11 +107,40 @@ def write_script() -> str:
 
 
 @mcp.tool()
+def rewrite_script_step_narration(step_id: str, intent: str) -> str:
+    """【候选生成 A-007】修订意图 → 候选 narration（LLM 只产候选，不落盘）。
+
+    返回 candidate（old/new 对照）+ validation（约束检查结果）；
+    候选暂存，后续 propose_revision 自动合并（proposal 承载，Change Preview 展示）。
+    """
+    try:
+        from src.services.revision import RevisionCandidateGenerator
+        result = RevisionCandidateGenerator(_store(), _llm()).generate(
+            "script_step", "narration", step_id, intent)
+        if "error" in result:
+            return _err(RuntimeError(result["error"]))
+        _candidates[(step_id, "narration")] = result
+        out = {"candidate": result["candidate"].model_dump(),
+               "validation": result["validation"].model_dump()}
+        if "warning" in result:
+            out["warning"] = result["warning"]
+        return _ok(**out)
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
 def propose_revision(step_id: str, field: str, value: str) -> str:
     """【两段式·propose】修订提案：影响分析 + 变更摘要，不落盘。"""
     try:
         from src.services.script import propose_revision
         prop = propose_revision(_store(), step_id, field, value)
+        meta = _candidates.pop((step_id, field), None)
+        if meta:
+            prop["candidate"] = meta["candidate"].model_dump()
+            prop["validation"] = meta["validation"].model_dump()
+        # 数据契约校验：LLM 产出 → Proposal 边界稳定（A-007 契约先行）
+        prop = RevisionProposal.model_validate(prop).model_dump()
         _pending[prop["proposal_id"]] = value  # spike 简化：值暂存，apply 端消费
         return _ok(**prop, need_user_confirm=True)
     except Exception as e:
@@ -132,6 +164,8 @@ def apply_revision(proposal_id: str) -> str:
 
 
 _pending: dict = {}
+# 候选暂存（A-007）：rewrite 产候选 → propose 合并；会话级，与 _pending 同理
+_candidates: dict = {}
 
 
 @mcp.tool()

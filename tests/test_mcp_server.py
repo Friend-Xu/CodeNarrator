@@ -12,8 +12,8 @@ from src.agent import mcp_server as srv
 
 EXPECTED_TOOLS = {
     "collect_material", "propose_outline", "select_outline", "write_script",
-    "propose_revision", "apply_revision", "plan_scene", "render_preview",
-    "propose_finalize", "apply_finalize",
+    "rewrite_script_step_narration", "propose_revision", "apply_revision",
+    "plan_scene", "render_preview", "propose_finalize", "apply_finalize",
 }
 
 
@@ -76,6 +76,62 @@ def test_revision_without_propose_rejected(tmp_path, monkeypatch):
     monkeypatch.setattr(srv, "_workspace_dir", str(tmp_path / "ws"))
     r = json.loads(srv.apply_revision("rev_narration_n_001"))
     assert not r["ok"] and "先 propose" in r["error"]
+
+
+def test_rewrite_candidate_then_propose_merges(tmp_path, monkeypatch):
+    """A-007：rewrite 产候选（不落盘）→ propose 合并 candidate/validation 进提案。"""
+    monkeypatch.setattr(srv, "_workspace_dir", str(tmp_path / "ws"))
+    monkeypatch.setattr(srv, "_llm", lambda: None)
+    src = tmp_path / "a.md"
+    src.write_text("# 主题\n\n正文内容。", encoding="utf-8")
+    srv.collect_material(str(src))
+    srv.propose_outline(target_sec=90)
+    srv.select_outline(0)
+    srv.write_script()
+
+    # 候选生成：模板模式 → 候选=原文 + warning，不落盘
+    r = json.loads(srv.rewrite_script_step_narration("n_001", "更口语"))
+    assert r["ok"] and r["candidate"]["old_value"] == r["candidate"]["new_value"]
+    assert r["validation"]["entity_integrity"] == "pass"
+    assert r["validation"]["source_constraint"] == "checked"
+    assert "模板模式" in r["warning"]
+    assert srv._store().current_version("script") == 1  # 候选不落盘
+
+    # propose 自动合并候选（契约校验通过，target 结构化）
+    prop = json.loads(srv.propose_revision("n_001", "narration",
+                                          r["candidate"]["new_value"]))
+    assert prop["need_user_confirm"]
+    assert prop["target"] == {"artifact_id": "script", "step_id": "n_001",
+                              "field": "narration"}
+    assert prop["candidate"]["old_value"] == prop["candidate"]["new_value"]
+    assert prop["validation"]["source_constraint"] == "checked"
+
+    r = json.loads(srv.apply_revision(prop["proposal_id"]))
+    assert r["ok"] and r["version"] == 2
+
+
+def test_rewrite_candidate_rejected_on_validation_fail(tmp_path, monkeypatch):
+    """LLM 候选删掉技术实体 → 校验失败拒绝产出（error，无 candidate）。"""
+    monkeypatch.setattr(srv, "_workspace_dir", str(tmp_path / "ws"))
+    src = tmp_path / "a.md"
+    src.write_text("# 主题\n\n正文内容。", encoding="utf-8")
+
+    class _BadLLM:
+        def chat(self, *, messages, system, max_tokens=300):
+            return "只讲连接工具，不提协议"
+
+    monkeypatch.setattr(srv, "_llm", lambda: _BadLLM())
+    srv.collect_material(str(src))
+    srv.propose_outline(target_sec=90)
+    srv.select_outline(0)
+    srv.write_script()
+    # 造一个含技术实体的 narration 触发实体校验
+    sc = srv._store().read("script")
+    sc["content"]["chapters"][0]["steps"][0]["narration"] = "使用 MCP 协议连接外部工具"
+    srv._store().write("script", sc["content"])
+
+    r = json.loads(srv.rewrite_script_step_narration("n_001", "更口语"))
+    assert not r["ok"] and "校验未通过" in r["error"]
 
 
 def test_propose_finalize_two_phase(tmp_path, monkeypatch):

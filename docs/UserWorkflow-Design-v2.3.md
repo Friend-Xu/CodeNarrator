@@ -145,6 +145,27 @@ Reason: 素材可被多场景引用、知识可影响多步——严格说不是
 Affected: 方案书第七章 / Workflow（第 6 章）/ Runtime-State
 ```
 
+### A-007 Revision Candidate Generator（修订候选生成器）
+
+```
+Title: Revision Candidate Generator
+Original: 修订输入 = 用户意图文本（5.1"输入是修订请求，不是编辑框"），
+          但实现中意图文本被直接作为 narration 值写入（GUI 绕过，违反规格）
+Changed: 补运行链：Revision Intent → Candidate Generation（LLM 只产
+         候选，不落盘）→ Proposal（candidate/validation 随提案承载）→
+         Change Preview（old/new 对照 + 约束检查结果）→ 用户确认 → 应用。
+         LLM 只做 Candidate Producer；人做创作决策；Runtime 管状态版本。
+         Validation 语义分级：entity/numeric/length 确定性校验（pass）；
+         style 半确定（warn）；source_constraint=checked（prompt 级约束
+         + 人审兜底——不虚假自动化 NO_INVENTED_CONTENT）。
+         候选不携带模型内部评价（无 confidence / ai_reason）。
+Reason: 意图文本直接作为值写入违反"输入是修订请求"规格；Workflow 4.1
+        已定义 P2/P3 触发"产候选"，Runtime 缺承载结构；候选生成器边界
+        防止滑向不可控的"AI 编辑器"
+Affected: Runtime-State 5.1（Proposal Entity）/ UI-Interaction 5.1 + 6.4 /
+          方案书（无正文变更，经 ChangeLog 落回）
+```
+
 ---
 
 ## 2. 用户目标模型

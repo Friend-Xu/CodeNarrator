@@ -16,6 +16,7 @@
 | A-004 | Artifact State Clarification（状态模型澄清） | 规则澄清 | 方案书第七章 / Runtime-State / UI | ✅ 已同步（落回：方案书 7.364） |
 | A-005 | Asset Generalization（素材泛化 + Scene Asset Reference Rule） | 规则修订 | 方案书 M1 素材收集 / 第七章 / Workflow 第 5 章 / Runtime-State | ✅ 已同步（落回：方案书 5.2 M1 + 7.438） |
 | A-006 | Dependency Graph Clarification（固定类型依赖图） | 表述修正 | 方案书第七章 / Workflow 第 6 章 / Runtime-State | ✅ 已同步（落回：方案书 7.368） |
+| A-007 | Revision Candidate Generator（修订候选生成器） | 规则修订 | Runtime-State §5.1 / UI-Interaction §5.1+6.4 / Workflow 第 4 章 | ✅ 已同步（落回：Runtime-State 5.1 + UI-Interaction 5.1/6.4） |
 
 ## 二、审计发现（三文档一致性审计，2026-08-03）
 
