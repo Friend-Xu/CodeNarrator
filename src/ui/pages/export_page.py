@@ -6,11 +6,13 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
     QPushButton, QProgressBar,
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 
 
 class ExportPage(QWidget):
     """⑥ 导出 — audio synthesis + video render + validation."""
+
+    run_stage = Signal(str)
 
     def __init__(self):
         super().__init__()
@@ -65,14 +67,14 @@ class ExportPage(QWidget):
         cl.setContentsMargins(16, 12, 16, 12)
         cl.setSpacing(8)
 
-        cl.addWidget(self._section("音频 Details"))
+        cl.addWidget(self._section("音频详情"))
         self._audio_detail = QLabel("选择一个音频轨")
         self._audio_detail.setWordWrap(True)
         self._audio_detail.setStyleSheet("color:#2C2416; font-size:13px; padding:8px;")
         cl.addWidget(self._audio_detail)
 
         cl.addSpacing(8)
-        cl.addWidget(self._section("渲染 Details"))
+        cl.addWidget(self._section("渲染详情"))
         self._render_detail = QLabel("运行渲染生成最终视频文件")
         self._render_detail.setWordWrap(True)
         self._render_detail.setStyleSheet("color:#6B5D4A; font-size:13px; padding:8px;")
@@ -96,12 +98,15 @@ class ExportPage(QWidget):
         rl.setSpacing(8)
 
         rl.addWidget(self._section("操作"))
-        self._run_audio_btn = QPushButton("Generate 音频")
+        self._run_audio_btn = QPushButton("生成音频")
         self._run_audio_btn.setObjectName("primaryBtn")
+        self._run_audio_btn.clicked.connect(lambda: self.run_stage.emit("generate_audio"))
         rl.addWidget(self._run_audio_btn)
-        self._run_render_btn = QPushButton("渲染 Video")
+        self._run_render_btn = QPushButton("渲染视频")
+        self._run_render_btn.clicked.connect(lambda: self.run_stage.emit("render_video"))
         rl.addWidget(self._run_render_btn)
         self._run_validate_btn = QPushButton("验证")
+        self._run_validate_btn.clicked.connect(lambda: self.run_stage.emit("validate"))
         rl.addWidget(self._run_validate_btn)
         rl.addStretch()
 
@@ -153,9 +158,7 @@ class ExportPage(QWidget):
             r = validate_scene_plan(workspace_dir)
             issues = r.get("issues", [])
             self._validate_info.setText(f"风险:{r.get('risk_level','?')} 评分:{r.get('score',0)} 问题:{len(issues)}")
-            detail = ""
-            for iss in issues[:15]:
-                detail += f"[{iss.get('severity','?')}] {iss.get('message','')}\n"
+            detail = "\n".join(f"- {iss}" for iss in issues[:15])
             self._validate_detail.setText(detail or "未发现问题")
         except Exception as e:
             self._validate_info.setText("错误")

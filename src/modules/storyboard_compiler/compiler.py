@@ -45,61 +45,31 @@ def compile_project(project_ir_path: str, workspace_dir: str, theme: str = "gent
 
 
 def _build_scene_plan(ir: ProjectIR, theme: str = "gentleman") -> dict:
+    from src.utils.instruction_guard import looks_like_instruction
+
     chapters_out = []
     for ch in ir.chapters:
         steps = []
         step_idx = 0
         for node in ch.nodes:
             step_idx += 1
-            steps.append({
+            # 合并 purpose + narration + hook 为一个主步
+            title = node.purpose or node.narration_text[:60]
+            if looks_like_instruction(title):
+                title = node.narration_text[:60] or node.id
+            primary = {
                 "step_id": f"{ch.id}_s{step_idx:02d}",
-                "type": "text",
-                "title": node.purpose or node.narration_text[:60],
+                "type": _infer_device_type(node),
+                "title": title,
                 "narration_ref": node.id,
-            })
-
-            if node.narration_text.strip():
-                step_idx += 1
-                steps.append({
-                    "step_id": f"{ch.id}_s{step_idx:02d}",
-                    "type": "text",
-                    "title": node.narration_text[:120],
-                    "narration_ref": node.id,
-                })
-
+            }
             if node.hook.strip():
-                step_idx += 1
-                title = f"Hook: {node.hook[:80]}"
-                if node.payoff.strip():
-                    title += f" -> {node.payoff[:60]}"
-                steps.append({
-                    "step_id": f"{ch.id}_s{step_idx:02d}",
-                    "type": "text",
-                    "title": title,
-                    "narration_ref": node.id,
-                })
-
-            if node.shot_plan.strip():
-                step_idx += 1
-                steps.append({
-                    "step_id": f"{ch.id}_s{step_idx:02d}",
-                    "type": "diagram",
-                    "title": f"[{node.visual_goal or 'shot'}] {node.shot_plan[:100]}",
-                    "narration_ref": node.id,
-                })
-
-            # Digestion step after key insight nodes (has hook + substantial narration)
-            if node.hook.strip() and len(node.narration_text) > 80:
-                step_idx += 1
-                steps.append({
-                    "step_id": f"{ch.id}_s{step_idx:02d}",
-                    "type": "pause",
-                    "title": "(消化)",
-                    "narration_ref": node.id,
-                })
-
-        # Insert text transitions to break up 3+ consecutive rich visual steps
-        steps = _insert_transitions(steps, ch.id)
+                primary["hook"] = node.hook.strip()
+            if node.payoff.strip():
+                primary["payoff"] = node.payoff.strip()
+            if node.visual_goal.strip():
+                primary["visual_goal"] = node.visual_goal.strip()
+            steps.append(primary)
 
         chapters_out.append({
             "chapter_id": ch.id,
@@ -113,34 +83,17 @@ def _build_scene_plan(ir: ProjectIR, theme: str = "gentleman") -> dict:
     }
 
 
-def _insert_transitions(steps: list, chapter_id: str) -> list:
-    """Insert a text-type transition step between 3+ consecutive diagram/code steps."""
-    rich_types = {"diagram", "code", "animation", "screenshot_needed"}
-    result = []
-    rich_run = 0
+def _infer_device_type(node) -> str:
+    """根据节点内容推断最佳视觉设备类型。"""
+    text = (node.narration_text + " " + node.purpose).lower()
+    code_kw = ["代码", "code", "配置", "config", "命令", "cli", "api", "语法", "参数"]
+    diagram_kw = ["流程", "架构", "结构", "步骤", "模式", "flow", "图"]
 
-    for s in steps:
-        result.append(s)
-        if s.get("type") in rich_types:
-            rich_run += 1
-        else:
-            rich_run = 0
-        if rich_run == 3:
-            transition = {
-                "step_id": "",
-                "type": "text",
-                "title": "(过渡)",
-                "narration_ref": s.get("narration_ref", ""),
-                "_transition": True,
-            }
-            result.append(transition)
-            rich_run = 0
-
-    # Renumber
-    for i, s in enumerate(result):
-        s["step_id"] = f"{chapter_id}_s{i + 1:02d}"
-
-    return result
+    if any(kw in text for kw in code_kw):
+        return "code"
+    if any(kw in text for kw in diagram_kw):
+        return "diagram"
+    return "text"
 
 
 def _build_script(ir: ProjectIR) -> dict:

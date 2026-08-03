@@ -8,8 +8,7 @@ Uses IRPass + PassPipeline (xDSL pattern):
 
 from pathlib import Path
 
-from src.config import LLM_PROVIDER
-from src.llm.factory import create_provider
+from src.llm.factory import create_planning_provider
 from src.models.narrative_ir import ProjectIR
 from src.modules.ir_engine import PassPipeline, PassContext, PASSES_MVP
 from src.utils.file_io import read_text, write_json
@@ -27,7 +26,7 @@ def plan_axes(source_md_path: str, workspace_dir: str, audit: dict = None) -> st
         audit = {}
 
     source_text = read_text(source_md_path)
-    provider = create_provider(LLM_PROVIDER)
+    provider = create_planning_provider()
 
     ctx = PassContext(
         workspace_dir=workspace_dir,
@@ -48,6 +47,8 @@ def plan_axes(source_md_path: str, workspace_dir: str, audit: dict = None) -> st
     report = format_results(errors)
     print(f"  IR: {len(ir.chapters)} chapters, {len(ir.all_nodes())} nodes")
     print(f"  Validation: {report}")
+    for w in ctx.metadata.get("warnings", []):
+        print(f"  ⚠ {w}")
 
     planning_dir = Path(workspace_dir) / "planning"
     planning_dir.mkdir(parents=True, exist_ok=True)

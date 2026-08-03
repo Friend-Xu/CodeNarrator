@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QTreeWidget, QTreeWidgetItem,
     QTextBrowser, QPushButton,
 )
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, Signal, QTimer
 
 
 class ChaptersPage(QWidget):
@@ -98,8 +98,15 @@ class ChaptersPage(QWidget):
         ch_id = current.text(0)
         html_path = self._chapters.get(ch_id, "")
         if html_path:
-            self._preview.setHtml(Path(html_path).read_text("utf-8"))
+            self._preview.setPlainText("加载中...")
+            QTimer.singleShot(10, lambda p=html_path: self._load_preview(p))
             self._qa.setText("检查：CSS 变量、步骤导航、自动播放")
+
+    def _load_preview(self, html_path):
+        try:
+            self._preview.setHtml(Path(html_path).read_text("utf-8"))
+        except Exception:
+            self._preview.setPlainText("无法加载章节预览")
 
 
 class AudioPage(QWidget):

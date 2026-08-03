@@ -5,6 +5,9 @@ from src.models.state import WorkspaceState, Checkpoint
 from src.utils.file_io import read_json, write_json
 
 class ProjectStateManager:
+    # Old → new stage name mapping for backward compat
+    _NAME_MAP = {"plan_script": "plan_axes", "build_scene": "compile_storyboard"}
+
     def __init__(self, workspace_dir: str):
         self.workspace_dir = Path(workspace_dir)
         self.state_path = self.workspace_dir / "workspace_state.json"
@@ -13,7 +16,16 @@ class ProjectStateManager:
     def _load(self) -> WorkspaceState:
         if self.state_path.exists():
             try:
-                return WorkspaceState(**read_json(str(self.state_path)))
+                raw = read_json(str(self.state_path))
+                mapped = []
+                seen = set()
+                for s in raw.get("completed_stages", []):
+                    name = self._NAME_MAP.get(s, s)
+                    if name not in seen:
+                        mapped.append(name)
+                        seen.add(name)
+                raw["completed_stages"] = mapped
+                return WorkspaceState(**raw)
             except Exception:
                 return WorkspaceState()
         return WorkspaceState()

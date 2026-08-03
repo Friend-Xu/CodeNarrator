@@ -4,7 +4,6 @@ Uses stdlib http.server only — no Flask/FastAPI dependency.
 """
 
 import json
-import queue
 import threading
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
@@ -13,7 +12,6 @@ from src.controller import PipelineController
 
 class _APIHandler(BaseHTTPRequestHandler):
     controller: PipelineController = None
-    event_queues: list[queue.Queue] = []
 
     def log_message(self, format, *args):
         pass
@@ -51,8 +49,8 @@ class _APIHandler(BaseHTTPRequestHandler):
                 tail = 50
             return self._json([e.model_dump() for e in ctrl.logs(tail)])
 
-        if path == "/events":
-            return self._sse_stream()
+        if path == "/review":
+            return self._json({"steps": ctrl.review_status()})
 
         return self._json({"error": "not found"}, status=404)
 
@@ -84,6 +82,31 @@ class _APIHandler(BaseHTTPRequestHandler):
             ctrl.stop()
             return self._json({"ok": True})
 
+        if path == "/steps/regenerate":
+            step = ctrl.regenerate_step(
+                body.get("step_id", ""), body.get("reason", "CLI 手动重新生成"))
+            if step:
+                return self._json({"step": step})
+            return self._json({"error": "regenerate failed"}, status=400)
+
+        if path == "/steps/pass":
+            ok = ctrl.mark_step_passed(body.get("step_id", ""))
+            return self._json({"ok": ok})
+
+        if path == "/steps/update":
+            try:
+                step = ctrl.update_step_declaration(
+                    body.get("step_id", ""),
+                    body.get("device", ""),
+                    body.get("data", {}),
+                    body.get("title", ""),
+                )
+            except ValueError as e:
+                return self._json({"error": str(e)}, status=400)
+            if step:
+                return self._json({"step": step})
+            return self._json({"error": "enriched_scenes.json not found"}, status=400)
+
         if path.startswith("/select/node/"):
             node_id = path.split("/")[-1]
             ctrl.select_node(node_id)
@@ -100,40 +123,6 @@ class _APIHandler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
 
         return self._json({"error": "not found"}, status=404)
-
-    def _sse_stream(self):
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Cache-Control", "no-cache")
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.end_headers()
-
-        q: queue.Queue = queue.Queue()
-        self.event_queues.append(q)
-        try:
-            while True:
-                try:
-                    data = q.get(timeout=30)
-                    self.wfile.write(f"data: {data}\n\n".encode("utf-8"))
-                    self.wfile.flush()
-                except queue.Empty:
-                    self.wfile.write(": keepalive\n\n".encode("utf-8"))
-                    self.wfile.flush()
-        except (BrokenPipeError, ConnectionResetError):
-            pass
-        finally:
-            self.event_queues.remove(q)
-
-    @classmethod
-    def broadcast_event(cls, data: str):
-        dead = []
-        for q in cls.event_queues:
-            try:
-                q.put_nowait(data)
-            except queue.Full:
-                dead.append(q)
-        for q in dead:
-            cls.event_queues.remove(q)
 
 
 def create_server(controller: PipelineController, port: int = 18999) -> HTTPServer:

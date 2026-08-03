@@ -192,7 +192,7 @@ class StoryboardPage(QWidget):
         self._tree.clear()
         self._all_步 = []
         for ch in self._chapters:
-            步 = ch.get("步", [])
+            步 = ch.get("steps", [])
             item = QTreeWidgetItem([f"{ch.get('chapter_id', '?')}  {len(步)} 步"])
             item.setData(0, Qt.UserRole, ch.get("chapter_id"))
             self._tree.addTopLevelItem(item)

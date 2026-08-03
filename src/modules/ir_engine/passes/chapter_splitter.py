@@ -2,7 +2,8 @@
 
 from src.modules.ir_engine.engine import IRPass, PassContext, PassResult
 from src.models.narrative_ir import ProjectIR, ChapterIR, NarrativeNode
-from src.utils.json_parser import parse_json
+from src.utils.json_parser import parse_json, is_truncated
+from src.utils.instruction_guard import looks_like_instruction
 from src.modules.ir_engine.recovery import FailureScenario, RecoveryRegistry
 from src.utils.prompt_loader import load_prompt
 
@@ -23,14 +24,23 @@ class ChapterSplitter(IRPass):
             redundancies="\n".join(audit.get("redundancies", [])) or "(未检测到)",
         )
         recovery = RecoveryRegistry(max_attempts=ctx.max_retries)
+        feedback = ""
 
-        for _ in range(ctx.max_retries):
+        for attempt in range(ctx.max_retries):
             try:
                 response = ctx.llm_provider.chat(
-                    messages=[{"role": "user", "content": prompt}],
+                    messages=[{"role": "user", "content": prompt + feedback}],
                     system="Output ONLY valid JSON, no extra text.",
-                    max_tokens=8192,
+                    max_tokens=16384,
                 )
+                if is_truncated(response):
+                    recovery.attempt(FailureScenario.JSON_PARSE_ERROR, self.name)
+                    feedback = (
+                        "\n\n上一轮输出被 max_tokens 截断（JSON 未闭合）。"
+                        "请压缩输出：narration_text 每节点 ≤ 150 字，"
+                        "减少节点数量，确保 JSON 完整闭合。"
+                    )
+                    continue
                 raw = parse_json(response)
                 if not raw:
                     recovery.attempt(FailureScenario.EMPTY_RESULT, self.name)
@@ -58,6 +68,21 @@ class ChapterSplitter(IRPass):
                 total_nodes = len(ir.all_nodes())
                 if total_nodes == 0:
                     recovery.attempt(FailureScenario.EMPTY_RESULT, self.name)
+                    continue
+
+                # purpose 是面向观众的内容摘要，会被用作画面标题；
+                # 检测到分镜指令语（"用痛点开场"等）时重试并反馈
+                bad = [n.id for n in ir.all_nodes()
+                       if looks_like_instruction(n.purpose)]
+                if bad and attempt < ctx.max_retries - 1:
+                    feedback = (
+                        "\n\n上一轮输出的 purpose 是分镜指令而非内容摘要，"
+                        "会被直接用作视频画面标题。请重写以下节点的 purpose："
+                        f"{bad[:5]}\n"
+                        "purpose 必须描述内容本身（如：\"Default 模式的权限行为："
+                        "读放行、写确认\"），禁止写\"用X方式展示Y\"\"给出X示例\""
+                        "这类给 LLM 看的指令。"
+                    )
                     continue
 
                 return PassResult(
@@ -91,4 +116,5 @@ def _fallback_split(ctx: PassContext, ir: ProjectIR) -> PassResult:
         pass_name="chapter-splitter",
         changes=set(ChapterSplitter.writes),
         metrics={"chapters": 1, "nodes": len(nodes), "fallback": True},
+        warnings=["ChapterSplitter 降级：LLM 拆分失败，使用段落启发式兜底"],
     )

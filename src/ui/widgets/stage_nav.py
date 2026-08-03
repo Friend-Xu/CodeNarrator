@@ -20,6 +20,7 @@ NAV_ITEMS = [
 class StageNav(QWidget):
     page_selected = Signal(str)
     workspace_opened = Signal()
+    project_changed = Signal(str)  # 切换项目 → workspace 路径
 
     def __init__(self):
         super().__init__()
@@ -57,13 +58,14 @@ class StageNav(QWidget):
         fl.addWidget(pl)
         self._project_combo = QComboBox()
         self._project_combo.addItem("(no project)")
+        self._project_combo.currentIndexChanged.connect(self._on_project_changed)
         fl.addWidget(self._project_combo)
 
         self._workspace_label = QLabel("")
         self._workspace_label.setWordWrap(True)
         fl.addWidget(self._workspace_label)
 
-        btn = QPushButton("Open Workspace")
+        btn = QPushButton("打开工作目录")
         btn.clicked.connect(lambda: self.workspace_opened.emit())
         fl.addWidget(btn)
 
@@ -73,10 +75,19 @@ class StageNav(QWidget):
 
         layout.addWidget(footer)
 
+    def _on_project_changed(self, idx):
+        ws = self._project_combo.itemData(idx, Qt.UserRole) or ""
+        if ws:
+            self.project_changed.emit(ws)
+
     def set_project(self, name: str, workspace: str = ""):
-        idx = self._project_combo.findText(name)
-        if idx < 0:
-            self._project_combo.insertItem(0, name)
-            idx = 0
-        self._project_combo.setCurrentIndex(idx)
+        for i in range(self._project_combo.count()):
+            if self._project_combo.itemText(i) == name:
+                self._project_combo.setItemData(i, workspace, Qt.UserRole)
+                self._project_combo.setCurrentIndex(i)
+                self._workspace_label.setText(workspace)
+                return
+        self._project_combo.insertItem(0, name)
+        self._project_combo.setItemData(0, workspace, Qt.UserRole)
+        self._project_combo.setCurrentIndex(0)
         self._workspace_label.setText(workspace)

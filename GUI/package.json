@@ -1,0 +1,26 @@
+{
+  "name": "mui-recipes-preview-project",
+  "version": "0.0.1-alpha.0",
+  "private": true,
+  "dependencies": {
+    "@emotion/react": "^11.11.0",
+    "@emotion/styled": "^11.11.0",
+    "@mui/icons-material": "9.2.0",
+    "@mui/material": "9.2.0",
+    "react": "^19.1.2",
+    "react-dom": "^19.1.2"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.4",
+    "@vitejs/plugin-react": "^5.0.0",
+    "typescript": "^7.0.2",
+    "vite": "^7.1.0"
+  }
+}

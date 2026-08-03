@@ -125,6 +125,8 @@ def validate_render(video_path: str, expected_duration: float = 0) -> dict:
     import subprocess
     import tempfile
 
+    from src.modules.render_export.exporter import FFMPEG_PATH, resolve_ffprobe
+
     vp = Path(video_path)
     checks = []
     issues = []
@@ -132,7 +134,8 @@ def validate_render(video_path: str, expected_duration: float = 0) -> dict:
     if not vp.exists():
         return {"passed": False, "checks": [], "issues": ["Video file not found"]}
 
-    ffprobe = "ffprobe"
+    ffprobe = resolve_ffprobe(FFMPEG_PATH)
+    ffmpeg = FFMPEG_PATH
     try:
         # Duration check
         r = subprocess.run(
@@ -179,7 +182,7 @@ def validate_render(video_path: str, expected_duration: float = 0) -> dict:
             t = actual_dur * pct if actual_dur > 0 else 5
             sample = tmpdir / f"sample_{int(pct*100)}.png"
             subprocess.run(
-                ["ffmpeg", "-y", "-ss", str(t), "-i", str(vp), "-vframes", "1", "-q:v", "2", str(sample)],
+                [ffmpeg, "-y", "-ss", str(t), "-i", str(vp), "-vframes", "1", "-q:v", "2", str(sample)],
                 capture_output=True, timeout=15,
             )
             if sample.exists() and sample.stat().st_size > 100:

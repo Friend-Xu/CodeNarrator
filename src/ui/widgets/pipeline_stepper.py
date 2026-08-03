@@ -1,7 +1,7 @@
-"""管线 stepper — 8-stage horizontal progress bar. Click a stage to switch."""
+"""管线 stepper — 7-stage horizontal progress bar with overall progress."""
 
-from PySide6.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QLabel, QPushButton
-from PySide6.QtCore import Qt, Signal, QEvent
+from PySide6.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QLabel, QPushButton, QProgressBar
+from PySide6.QtCore import Qt, Signal
 
 STAGES = [
     ("normalize", "源文件"),
@@ -10,7 +10,9 @@ STAGES = [
     ("compile_storyboard", "分镜编排"),
     ("enrich_content", "内容富集"),
     ("generate_chapters", "章节生成"),
-    ("generate_audio", "导出"),
+    ("generate_audio", "生成音频"),
+    ("render_video", "渲染视频"),
+    ("validate", "验证"),
 ]
 
 
@@ -27,8 +29,22 @@ class PipelineStepper(QWidget):
     def _build(self):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(20, 12, 20, 12)
-        outer.setSpacing(4)
-        outer.addWidget(QLabel("管线 — click a stage to view"))
+        outer.setSpacing(6)
+
+        hdr = QHBoxLayout()
+        hdr.setSpacing(8)
+        hdr.addWidget(QLabel("管线"))
+        self._progress_bar = QProgressBar()
+        self._progress_bar.setMaximum(len(STAGES))
+        self._progress_bar.setValue(0)
+        self._progress_bar.setFixedHeight(6)
+        self._progress_bar.setTextVisible(False)
+        self._progress_bar.setStyleSheet(
+            "QProgressBar{background:#F0EDE8; border:none; border-radius:3px;}"
+            "QProgressBar::chunk{background:#B08D57; border-radius:3px;}")
+        hdr.addWidget(self._progress_bar, stretch=1)
+        hdr.addWidget(QLabel("click a stage to view"))
+        outer.addLayout(hdr)
 
         row = QWidget()
         row.setStyleSheet("border:none;")
@@ -50,6 +66,7 @@ class PipelineStepper(QWidget):
         outer.addWidget(row)
 
     def set_state(self, current: str, completed: set):
+        self._progress_bar.setValue(len(completed))
         for i, key in enumerate(self.stage_keys):
             if key in completed:
                 self._btns[i].setStyleSheet(

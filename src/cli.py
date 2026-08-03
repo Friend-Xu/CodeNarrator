@@ -127,5 +127,72 @@ def select_chapter(chapter_id):
     click.echo(f"Selected chapter: {chapter_id}")
 
 
+@cli.command(name="review-status")
+@click.option("--flagged", is_flag=True, help="Only show flagged/fixed steps")
+def review_status(flagged):
+    """Show per-step review status (审查状态)."""
+    data = _get("/review")
+    steps = data.get("steps", [])
+    if not steps:
+        click.echo("No enriched steps found. Run enrich_content first.")
+        return
+    for s in steps:
+        rev = s.get("review", {})
+        status = rev.get("status", "")
+        if flagged and status not in ("flagged", "fixed"):
+            continue
+        marker = {"passed": "✓", "fixed": "↻", "flagged": "!"}.get(status, " ")
+        line = f"{marker} {s['step_id']} [{s.get('device','?')}] {status}"
+        if rev.get("reason"):
+            line += f"  — {rev['reason'][:80]}"
+        click.echo(line)
+    flagged_n = sum(1 for s in steps
+                    if s.get("review", {}).get("status") == "flagged")
+    click.echo(f"\n{len(steps)} steps total, {flagged_n} flagged.")
+
+
+@cli.command(name="step-regenerate")
+@click.argument("step_id")
+@click.option("--reason", default="CLI 手动重新生成")
+def step_regenerate(step_id, reason):
+    """Regenerate a single step's device declaration."""
+    result = _post("/steps/regenerate", {"step_id": step_id, "reason": reason})
+    if "step" in result:
+        s = result["step"]
+        click.echo(f"Regenerated {step_id}: device={s['device']}")
+    else:
+        click.echo(f"Failed: {result.get('error', 'unknown')}", err=True)
+
+
+@cli.command(name="step-pass")
+@click.argument("step_id")
+def step_pass(step_id):
+    """Mark a step's review as passed (人工批准)."""
+    result = _post("/steps/pass", {"step_id": step_id})
+    click.echo("OK" if result.get("ok") else "Failed")
+
+
+@cli.command(name="step-update")
+@click.argument("step_id")
+@click.option("--device", required=True, help="Device type, e.g. statement/bar")
+@click.option("--data", required=True, help="JSON string of data fields")
+@click.option("--title", default="")
+def step_update(step_id, device, data, title):
+    """Manually set a step's device declaration."""
+    try:
+        payload = json.loads(data)
+    except json.JSONDecodeError as e:
+        click.echo(f"Invalid --data JSON: {e}", err=True)
+        sys.exit(1)
+    result = _post("/steps/update", {
+        "step_id": step_id, "device": device, "data": payload, "title": title,
+    })
+    if "step" in result:
+        click.echo(f"Updated {step_id}: device={result['step']['device']}")
+    else:
+        click.echo(f"Failed: {result.get('error', 'unknown')}", err=True)
+        sys.exit(1)
+
+
 if __name__ == "__main__":
     cli()

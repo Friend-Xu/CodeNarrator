@@ -1,0 +1,183 @@
+"""MCP 工具薄壳（Core Services 的协议层，不写业务）— 对齐拆解 step 7 / 方案书第八章。
+
+工具：collect_material / propose_outline / select_outline / write_script /
+propose_revision（两段式 propose 端）/ apply_revision（apply 端）/
+plan_scene / render_preview / propose_finalize / apply_finalize（高风险两段式演示）。
+
+workspace 每项目一目录：环境变量 CODENARRATOR_WORKSPACE 或 --workspace。
+"""
+
+import os
+import sys
+from pathlib import Path
+
+from mcp.server.fastmcp import FastMCP
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from src.core.artifacts import ArtifactStore
+from src.renderers.html.registry import HtmlRenderer
+
+mcp = FastMCP("code_narrator")
+
+_workspace_dir = os.environ.get("CODENARRATOR_WORKSPACE", "") or str(
+    Path(__file__).resolve().parents[2] / "workspace" / "demo")
+
+
+def _store() -> ArtifactStore:
+    return ArtifactStore(_workspace_dir)
+
+
+def _llm():
+    """LLM 按 config 路由（deepseek/anthropic）；无 key → None（fallback 保证不中断）。"""
+    try:
+        from src.config import (ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL, ANTHROPIC_MODEL,
+                                DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL, DEEPSEEK_MODEL,
+                                LLM_PROVIDER)
+        if LLM_PROVIDER == "anthropic":
+            return (LLMProvider(api_key=ANTHROPIC_API_KEY, model=ANTHROPIC_MODEL,
+                                base_url=ANTHROPIC_BASE_URL, api_format="anthropic")
+                    if ANTHROPIC_API_KEY else None)
+        key = DEEPSEEK_API_KEY or ANTHROPIC_API_KEY
+        if not key:
+            return None
+        from src.llm.llm import LLMProvider
+        return LLMProvider(api_key=key, model=DEEPSEEK_MODEL,
+                           base_url=DEEPSEEK_BASE_URL, api_format="openai")
+    except Exception:
+        return None
+
+
+def _ok(**kw) -> str:
+    import json
+    return json.dumps({"ok": True, **kw}, ensure_ascii=False)
+
+
+def _err(exc: Exception) -> str:
+    import json
+    return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
+
+
+@mcp.tool()
+def collect_material(source_path: str) -> str:
+    """素材收集：文章/目录 → material + knowledge（事实表带源引用）。"""
+    try:
+        from src.services.materialize import collect
+        return _ok(**collect(source_path, _store(), llm=_llm()))
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def propose_outline(target_sec: int = 300) -> str:
+    """大纲提案（3 版，Creation Proposal，会话态不落盘）。"""
+    try:
+        from src.services.outline import propose_outlines
+        return _ok(versions=propose_outlines(_store(), llm=_llm(), target_sec=target_sec))
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def select_outline(version_index: int) -> str:
+    """用户选择大纲 → outline.json（Proposal 确认后落盘）。"""
+    try:
+        from src.services.outline import propose_outlines, select_outline
+        outlines = propose_outlines(_store(), llm=_llm())
+        if not 0 <= version_index < len(outlines):
+            raise ValueError(f"index 越界: {version_index}")
+        v = select_outline(_store(), outlines[version_index]["outline"])
+        return _ok(version=v)
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def write_script() -> str:
+    """大纲 → 脚本初稿（每步 narration/purpose/visual_hint/duration）。"""
+    try:
+        from src.services.script import write_script
+        v = write_script(_store(), llm=_llm())
+        return _ok(version=v)
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def propose_revision(step_id: str, field: str, value: str) -> str:
+    """【两段式·propose】修订提案：影响分析 + 变更摘要，不落盘。"""
+    try:
+        from src.services.script import propose_revision
+        prop = propose_revision(_store(), step_id, field, value)
+        _pending[prop["proposal_id"]] = value  # spike 简化：值暂存，apply 端消费
+        return _ok(**prop, need_user_confirm=True)
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def apply_revision(proposal_id: str) -> str:
+    """【两段式·apply】用户确认后应用修订 → script v+1（仅该步下游失效）。"""
+    try:
+        # proposal_id 格式 rev_<field>_<step_id>（step_id 可能含下划线 → rsplit）
+        _, field, step_id = proposal_id.split("_", 2)
+        value = _pending.pop(proposal_id, "")
+        if not value:
+            raise ValueError(f"未知提案: {proposal_id}（先 propose_revision）")
+        from src.services.script import apply_revision
+        v = apply_revision(_store(), step_id, field, value)
+        return _ok(version=v)
+    except Exception as e:
+        return _err(e)
+
+
+_pending: dict = {}
+
+
+@mcp.tool()
+def plan_scene(step_id: str = "n_001") -> str:
+    """Scene Planning：planner.plan(purpose, narration) → Scene IR（强校验）。"""
+    try:
+        from src.services.scene_plan import plan_scene
+        return _ok(**plan_scene(_store(), llm=_llm(), step_id=step_id))
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def render_preview(step_id: str = "n_001") -> str:
+    """Scene IR → HTML 预览（写入 preview 资产，依赖边带版本）。"""
+    try:
+        scene = _store().read("scene")
+        if not scene:
+            raise RuntimeError("scene 不存在，先 plan_scene")
+        out = HtmlRenderer().render(scene["content"], context={"step_id": step_id})
+        v = _store().write("preview", out["content"],
+                           generated_from=[{"artifact": "scene",
+                                            "version": _store().current_version("scene")}])
+        return _ok(version=v, artifact_id=out["artifact_id"])
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def propose_finalize() -> str:
+    """【高风险·两段式 propose】出片方案，等待确认（机制演示）。"""
+    import json
+    mat = _store().read("material")
+    title = mat["content"]["title"] if mat else "?"
+    return json.dumps({"need_user_confirm": True, "action": "finalize_project",
+                       "summary": f"将基于《{title}》锁定素材并生成最终产物",
+                       "risk": "high"}, ensure_ascii=False)
+
+
+@mcp.tool()
+def apply_finalize() -> str:
+    """【高风险·两段式 apply】确认后应用。"""
+    import time
+    _store().write("finalized", {"status": "finalized", "ts": round(time.time(), 2)})
+    return _ok(status="finalized")
+
+
+if __name__ == "__main__":
+    mcp.run()

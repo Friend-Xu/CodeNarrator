@@ -39,6 +39,34 @@ class PipelineController:
 
     # ── status query ─────────────────────────────────────────────
 
+    @property
+    def workspace_dir(self) -> str:
+        return self._workspace_dir
+
+    @workspace_dir.setter
+    def workspace_dir(self, value: str):
+        self._workspace_dir = value or ""
+
+    def load_workspace_state(self, workspace_dir: str):
+        """Load completed_stages from workspace_state.json (if exists)."""
+        import json
+        sp = Path(workspace_dir) / "workspace_state.json"
+        if sp.exists():
+            try:
+                data = json.loads(sp.read_text("utf-8"))
+                # Map old stage names to new
+                name_map = {
+                    "plan_script": "plan_axes",
+                    "build_scene": "compile_storyboard",
+                }
+                with self._lock:
+                    for s in data.get("completed_stages", []):
+                        mapped = name_map.get(s, s)
+                        if mapped not in self._completed_stages:
+                            self._completed_stages.append(mapped)
+            except Exception:
+                pass
+
     def status(self) -> SystemStatus:
         with self._lock:
             return SystemStatus(
@@ -88,6 +116,33 @@ class PipelineController:
             self._selected_step = step_id
             self._selected_node = ""
         self._emit_log("info", f"Selected step: {step_id}")
+
+    # ── review / 单步干预（GUI 与 CLI 共用） ─────────────────────
+
+    def review_status(self) -> list:
+        """当前 workspace 的审查状态列表。"""
+        from src.modules.content_enricher.enricher import load_review_status
+        return load_review_status(self._workspace_dir)
+
+    def regenerate_step(self, step_id: str, reason: str = "") -> Optional[dict]:
+        """重新生成单个步骤的设备声明。"""
+        from src.modules.content_enricher.enricher import regenerate_step
+        ws = self._workspace_dir
+        if not ws:
+            return None
+        sp = str(Path(ws) / "scenes" / "scene_plan.json")
+        return regenerate_step(sp, ws, step_id, reason)
+
+    def mark_step_passed(self, step_id: str) -> bool:
+        from src.modules.content_enricher.enricher import mark_step_passed
+        return mark_step_passed(self._workspace_dir, step_id)
+
+    def update_step_declaration(self, step_id: str, device: str, data: dict,
+                                title: str = "") -> Optional[dict]:
+        """手动修改单步设备声明（校验失败抛 ValueError）。"""
+        from src.modules.content_enricher.enricher import update_step_declaration
+        return update_step_declaration(
+            self._workspace_dir, step_id, device, data, title)
 
     # ── execution ────────────────────────────────────────────────
 

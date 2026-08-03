@@ -121,17 +121,14 @@ class PlanningPage(QWidget):
         ws = Path(workspace_dir)
         ir_path = ws / "planning" / "project_ir.json"
 
-        if not ir_path.exists():
-            self._tree.clear()
-            self._table.setRowCount(0)
-            self._detail.clear()
-            self._props.clear()
-            self._stats.setText("暂无 project_ir.json。请先运行大纲规划。")
-            return
-
         import json
-        self._ir = json.loads(ir_path.read_text("utf-8"))
+        if ir_path.exists():
+            self._ir = json.loads(ir_path.read_text("utf-8"))
+            self._load_from_ir()
+        else:
+            self._load_from_legacy(ws)
 
+    def _load_from_ir(self):
         self._tree.clear()
         total_nodes = 0
         for ch in self._ir.get("chapters", []):
@@ -160,7 +157,66 @@ class PlanningPage(QWidget):
             f"节点: {total_nodes} | 钩子: {hooked} | 分镜: {shot}\n"
             f"受众: {audience[:30] or '未指定'}"
         )
+        self._populate_table(self._all_nodes)
 
+    def _load_from_legacy(self, ws):
+        """Fallback: build display from outline.json + script.json (pre-IR format)."""
+        import json
+        outline_path = ws / "planning" / "outline.json"
+        script_path = ws / "planning" / "script.json"
+
+        if not outline_path.exists():
+            self._tree.clear()
+            self._table.setRowCount(0)
+            self._detail.clear()
+            self._props.clear()
+            self._stats.setText("暂无大纲数据。请先运行大纲规划。")
+            return
+
+        outline = json.loads(outline_path.read_text("utf-8"))
+        nar_map = {}
+        if script_path.exists():
+            script = json.loads(script_path.read_text("utf-8"))
+            for sec in script.get("sections", []):
+                for n in sec.get("narration", []):
+                    nar_map[n["id"]] = n
+
+        self._tree.clear()
+        total_steps = 0
+        for ch in outline.get("chapters", []):
+            steps = ch.get("steps", [])
+            total_steps += len(steps)
+            item = QTreeWidgetItem([
+                f"{ch.get('chapter_id', '?')}  {ch.get('title', '')[:16]}"
+            ])
+            item.setData(0, Qt.UserRole, ch.get("chapter_id"))
+            item.setToolTip(0, f"{len(steps)} 步")
+            self._tree.addTopLevelItem(item)
+
+        # Build synthetic nodes from outline steps
+        self._all_nodes = []
+        for ch in outline.get("chapters", []):
+            for s in ch.get("steps", []):
+                nid = s.get("narration_ref", s.get("step_id", ""))
+                nar = nar_map.get(nid, {})
+                self._all_nodes.append({
+                    "id": s.get("step_id", ""),
+                    "chapter_id": ch.get("chapter_id", ""),
+                    "beat_type": "narration",
+                    "purpose": s.get("visual_goal", "")[:60],
+                    "narration_text": nar.get("text", "")[:200],
+                    "hook": "",
+                    "payoff": "",
+                    "visual_goal": s.get("visual_goal", ""),
+                    "shot_plan": "",
+                    "duration_sec": s.get("duration_sec", nar.get("target_seconds", 8)),
+                })
+
+        self._stats.setText(
+            f"类型: 旧格式 (outline.json)\n"
+            f"步数: {total_steps}\n"
+            f"提示: 重新运行大纲规划可生成新格式 IR"
+        )
         self._populate_table(self._all_nodes)
 
     def _populate_table(self, nodes):

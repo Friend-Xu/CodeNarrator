@@ -19,3 +19,13 @@ output/*.html
 流水线.txt
 .claude/
 CLAUDE.md
+
+# Runtime / debug artifacts
+.codenarrator/
+workspace/
+.playwright-mcp/
+*.stackdump
+
+# GUI build artifacts
+GUI/node_modules/
+GUI/dist/

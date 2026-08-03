@@ -1,0 +1,150 @@
+"""Creator Workspace 后端 — FastAPI + SSE 事件桥（对齐 UI-Interaction v2.3 投影原则）。
+
+- GET  /api/state      项目投影（资产状态/stale/step 列表/AssetRequirement/事件）
+- POST /api/tools/<name>  工具调用（薄壳：直通 Core Services，不写业务）
+- GET  /api/events     SSE 事件流（工具执行 → 系统事件投影）
+- GET  /              静态前端（GUI build 产物；无产物时提示）
+
+投影原则：只读派生（stale 来自 ArtifactStore 计算，UI 不自己算）；
+写操作只经工具动作接口。
+"""
+
+import asyncio
+import json
+import sys
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from src.agent import mcp_server as tools
+from src.core.artifacts import ArtifactStore
+
+app = FastAPI(title="CodeNarrator Creator Workspace")
+
+# 本地工具：GUI dev server（5173）与 API（8000）跨端口访问
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"],
+                   allow_headers=["*"])
+
+_events: list[dict] = []
+_subscribers: list[asyncio.Queue] = []
+_EVENT_TYPES = ("GenerationStarted", "ProposalCreated", "MaterialRequested",
+                "ValidationCompleted", "VersionCreated", "SessionResumed",
+                "ErrorOccurred")
+
+
+def emit(event_type: str, payload: dict) -> None:
+    if event_type not in _EVENT_TYPES:
+        event_type = "ErrorOccurred" if "error" in payload else "GenerationStarted"
+    event = {"type": event_type, "payload": payload}
+    _events.append(event)
+    for q in list(_subscribers):
+        try:
+            q.put_nowait(event)
+        except asyncio.QueueFull:
+            pass
+
+
+def _store() -> ArtifactStore:
+    return tools._store()
+
+
+def _projection() -> dict:
+    """Runtime → UI 投影（只读派生，见 UI-Interaction 附录 B）。"""
+    store = _store()
+    assets = []
+    for aid in store.all_artifacts():
+        doc = store.read(aid)
+        assets.append({
+            "artifact_id": aid,
+            "version": doc["version"] if doc else 0,
+            "status": doc["status"] if doc else "draft",
+            "stale": store.is_stale(aid),
+        })
+    script = store.read("script")
+    steps = []
+    if script:
+        for ch in script["content"].get("chapters", []):
+            for s in ch.get("steps", []):
+                steps.append({"id": s["id"], "narration": s.get("narration", ""),
+                              "duration_sec": s.get("duration_sec", 0),
+                              "intent": s.get("purpose", {}).get("intent", ""),
+                              "status": script["status"]})
+    scene = store.read("scene")
+    scene_view = None
+    if scene:
+        scene_view = {"type": scene["content"]["type"],
+                      "step_id": scene["content"].get("step_id", "?"),
+                      "version": scene["version"], "stale": store.is_stale("scene")}
+
+    from src.services.materialize import asset_requirements
+    return {
+        "assets": assets,
+        "steps": steps,
+        "scene": scene_view,
+        "asset_requirements": asset_requirements(store),
+        "stale_view": store.stale_view(),
+        "events": _events[-20:],
+    }
+
+
+@app.get("/api/state")
+def state() -> dict:
+    return _projection()
+
+
+@app.post("/api/tools/{name}")
+async def run_tool(name: str, body: dict) -> JSONResponse:
+    fn = getattr(tools, name, None)
+    if fn is None or not name.isidentifier() or name.startswith("_"):
+        return JSONResponse({"ok": False, "error": f"未知工具: {name}"}, status_code=404)
+    try:
+        result = json.loads(fn(**body))
+    except TypeError as e:
+        return JSONResponse({"ok": False, "error": f"参数错误: {e}"}, status_code=400)
+    except Exception as e:
+        result = {"ok": False, "error": str(e)}
+
+    if name in {"propose_outline", "propose_revision", "propose_finalize"} or result.get("need_user_confirm"):
+        emit("ProposalCreated", {"tool": name, "summary": result.get("summary", "")})
+    elif result.get("ok"):
+        emit("VersionCreated" if name.startswith("apply_") or name.startswith("write_")
+             else "GenerationStarted",
+             {"tool": name, "version": result.get("version")})
+    else:
+        emit("ErrorOccurred", {"tool": name, "error": result.get("error", "")})
+    return JSONResponse(result)
+
+
+@app.get("/api/events")
+async def events() -> StreamingResponse:
+    """SSE：把新事件推给订阅者（投影确定性：同一 Runtime 视图 → 同一事件序列）。"""
+
+    async def gen():
+        queue: asyncio.Queue = asyncio.Queue(maxsize=100)
+        _subscribers.append(queue)
+        try:
+            for ev in _events[-20:]:
+                yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+            while True:
+                ev = await queue.get()
+                yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+        finally:
+            _subscribers.remove(queue)
+
+    return StreamingResponse(gen(), media_type="text/event-stream")
+
+
+# 静态前端（GUI build 产物优先；无产物时仅 API 可用）
+_ui_dist = Path(__file__).resolve().parents[2] / "GUI" / "dist"
+if _ui_dist.exists():
+    app.mount("/", StaticFiles(directory=str(_ui_dist), html=True), name="ui")
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="127.0.0.1", port=8000)

@@ -75,7 +75,11 @@ class LLMProvider:
             "Content-Type": "application/json",
             "Authorization": f"Bearer {self._api_key}",
         }
-        resp = httpx.post(url, json=payload, headers=headers, timeout=300)
+        resp = httpx.post(url, json=payload, headers=headers, timeout=600)
         resp.raise_for_status()
         data = resp.json()
-        return data["choices"][0]["message"]["content"]
+        msg = data["choices"][0]["message"]
+        content = msg.get("content") or ""
+        if not content:
+            content = msg.get("reasoning_content") or ""
+        return content

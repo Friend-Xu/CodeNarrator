@@ -61,6 +61,19 @@ class PipelineState:
 
 
 class PipelineRunner:
+    # Stage → PipelineState fields that must exist for resume skip
+    _OUTPUT_CHECKS = {
+        'normalize': ['source_md_path', 'source_meta_path'],
+        'content_audit': [],
+        'plan_axes': ['project_ir_path'],
+        'compile_storyboard': ['scene_plan_path'],
+        'enrich_content': [],
+        'generate_chapters': ['chapters_dir'],
+        'generate_audio': ['audio_dir'],
+        'render_video': ['output_video_path'],
+        'validate': [],
+    }
+
     def __init__(self, stages):
         self.stages = stages
 
@@ -70,8 +83,11 @@ class PipelineRunner:
         for name, fn in self.stages:
             sm = ProjectStateManager(state.workspace_dir)
             if state.mode == 'resume' and sm.is_stage_completed(name):
-                cb.on_log('info', f'[SKIP] {name}')
-                continue
+                if self._outputs_ok(name, state):
+                    cb.on_log('info', f'[SKIP] {name}')
+                    continue
+                else:
+                    cb.on_log('info', f'[RERUN] {name} (output missing)')
             if state.mode == 'dry_run':
                 cb.on_log('info', f'[DRY_RUN] {name}')
                 continue
@@ -88,8 +104,19 @@ class PipelineRunner:
                 break
         return state
 
+    def _outputs_ok(self, stage_name, state):
+        """Check that expected output files/dirs for a stage exist."""
+        fields = self._OUTPUT_CHECKS.get(stage_name, [])
+        if not fields:
+            return True  # no output to check → trust workspace_state
+        for field in fields:
+            path = getattr(state, field, '')
+            if not path or not Path(path).exists():
+                return False
+        return True
 
-def run_pipeline(input_path, workspace_dir='workspace', stages=None, mode='run', theme='dark-tech', callbacks=None):
+
+def run_pipeline(input_path, workspace_dir='workspace', stages=None, mode='run', theme='gentleman', callbacks=None):
     if stages is None:
         stages = ['normalize', 'content_audit', 'plan_axes', 'compile_storyboard', 'enrich_content', 'generate_chapters', 'generate_audio', 'render_video', 'validate']
     pn = Path(input_path).stem
@@ -128,14 +155,13 @@ def _build_stages(theme='dark-tech'):
 
     def _content_audit(state):
         from src.modules.content_audit import run_audit
-        from src.llm.factory import create_provider
-        from src.config import LLM_PROVIDER
+        from src.llm.factory import create_planning_provider
         source_text = ""
         try:
             source_text = Path(state.source_md_path).read_text("utf-8")
         except Exception:
             pass
-        provider = create_provider(LLM_PROVIDER)
+        provider = create_planning_provider()
         state.audit = run_audit(source_text, provider)
         ct = state.audit.get("content_type", "general")
         print(f"  Audit: content_type={ct}, insights={len(state.audit.get('core_insights', []))}")
@@ -166,7 +192,7 @@ def _build_stages(theme='dark-tech'):
 
     def _generate_chapters(state):
         from src.modules.chapter_generator import generate_chapters
-        cd, ms = generate_chapters(state.scene_plan_path, state.workspace_dir, theme=theme, callbacks=state.callbacks)
+        cd, ms = generate_chapters(state.scene_plan_path, state.workspace_dir, theme=theme)
         state.chapters_dir = cd
         return state
 
@@ -181,7 +207,7 @@ def _build_stages(theme='dark-tech'):
                 voice = line.split(":", 1)[1].strip()
                 break
         tts = EdgeTTSClient(voice=voice)
-        synthesize_audio(state.script_json_path, state.workspace_dir, tts_client=tts, callbacks=state.callbacks)
+        synthesize_audio(state.script_json_path, state.workspace_dir, tts_client=tts)
         return state
 
     def _render_video(state):

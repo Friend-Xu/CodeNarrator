@@ -16,18 +16,28 @@ def sample_sp(tmp_path):
     write_json(str(sp), plan.model_dump())
     return str(sp)
 
+@pytest.fixture
+def tmp_workspace_with_vendor(tmp_workspace):
+    """预置本地 vendor 资源，避免测试触发网络下载。"""
+    from src.utils.vendor import vendor_dir, VENDOR_FILES
+    vd = vendor_dir(str(tmp_workspace))
+    vd.mkdir(parents=True, exist_ok=True)
+    for name in VENDOR_FILES:
+        (vd / name).write_bytes(b"x" * 2000)
+    return tmp_workspace
+
 class TestGenerateChapters:
-    def test_creates_html(self, sample_sp, tmp_workspace):
-        d, ms = generate_chapters(sample_sp, str(tmp_workspace))
+    def test_creates_html(self, sample_sp, tmp_workspace_with_vendor):
+        d, ms = generate_chapters(sample_sp, str(tmp_workspace_with_vendor))
         assert os.path.exists(os.path.join(d, "ch_01", "index.html"))
         assert ms[0].status == "generated"
 
-    def test_html_has_steps(self, sample_sp, tmp_workspace):
-        d, ms = generate_chapters(sample_sp, str(tmp_workspace))
+    def test_html_has_steps(self, sample_sp, tmp_workspace_with_vendor):
+        d, ms = generate_chapters(sample_sp, str(tmp_workspace_with_vendor))
         html = open(os.path.join(d, "ch_01", "index.html"), encoding="utf-8").read()
         assert "Welcome" in html and "Code" in html
 
-    def test_html_has_css_vars(self, sample_sp, tmp_workspace):
-        d, ms = generate_chapters(sample_sp, str(tmp_workspace))
+    def test_html_has_css_vars(self, sample_sp, tmp_workspace_with_vendor):
+        d, ms = generate_chapters(sample_sp, str(tmp_workspace_with_vendor))
         html = open(os.path.join(d, "ch_01", "index.html"), encoding="utf-8").read()
         assert "--bg" in html and "--accent" in html

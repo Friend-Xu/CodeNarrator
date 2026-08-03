@@ -2,7 +2,7 @@
 
 from src.modules.ir_engine.engine import IRPass, PassContext, PassResult
 from src.models.narrative_ir import ProjectIR
-from src.utils.json_parser import parse_json
+from src.utils.json_parser import parse_json, is_truncated
 from src.modules.ir_engine.recovery import FailureScenario, RecoveryRegistry
 from src.utils.prompt_loader import load_prompt
 
@@ -31,8 +31,11 @@ class ShotPlanner(IRPass):
                 response = ctx.llm_provider.chat(
                     messages=[{"role": "user", "content": prompt}],
                     system="Output ONLY valid JSON with shots array.",
-                    max_tokens=4096,
+                    max_tokens=8192,
                 )
+                if is_truncated(response):
+                    recovery.attempt(FailureScenario.JSON_PARSE_ERROR, self.name)
+                    continue
                 raw = parse_json(response)
                 if not raw:
                     recovery.attempt(FailureScenario.EMPTY_RESULT, self.name)

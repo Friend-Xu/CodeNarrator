@@ -64,6 +64,8 @@ class IRPass(ABC):
     def check_requires(self, ir: ProjectIR) -> list[str]:
         """Verify pre-conditions. Returns list of missing requirements."""
         missing = []
+        if not self.requires:
+            return missing  # 无前置要求的 pass（如首个）不做节点检查
         nodes = ir.all_nodes()
         if not nodes:
             return ["no nodes in IR"]
@@ -92,6 +94,9 @@ class PassPipeline:
                 ctx.metadata.setdefault("warnings", []).append(msg)
 
             result = p.apply(ctx, ir)
+
+            if result.warnings:
+                ctx.metadata.setdefault("warnings", []).extend(result.warnings)
 
             if self.callback:
                 self.callback(p, ir, result)

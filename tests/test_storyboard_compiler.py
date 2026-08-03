@@ -81,10 +81,10 @@ def test_hook_generates_extra_step():
     with open(sp) as f:
         scene = json.load(f)
     steps = scene["chapters"][0]["steps"]
-    assert len(steps) == 4  # title + narration + hook + shot
-    types = [s["type"] for s in steps]
-    assert types.count("text") == 3
-    assert types.count("diagram") == 1
+    # 合并后 = 1 主步 (hook 内嵌在 step 字段中)
+    assert len(steps) == 1
+    assert "hook" in steps[0]
+    assert steps[0]["hook"] == "Why?"
 
 
 def test_node_without_hook_or_shot():
@@ -105,4 +105,5 @@ def test_node_without_hook_or_shot():
     with open(sp) as f:
         scene = json.load(f)
     steps = scene["chapters"][0]["steps"]
-    assert len(steps) == 2  # title + narration only
+    # 合并后 = 1 主步（purpose + narration 合在一起）
+    assert len(steps) == 1
