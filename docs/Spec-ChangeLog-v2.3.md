@@ -142,6 +142,43 @@
 类型: 词表边界 | 涉及: 方案书 4.3 / UI-Interaction 6.6 / Runtime-State | 状态: ✅ 已同步（方案书 4.3 标注）
 ```
 
+**C-018 Candidate ≠ Proposal（生成态 vs 决策态）**
+
+```
+现状: A-007 后 RevisionCandidate 与 Proposal 语义易混——"候选"既是
+      生成值又是决策请求
+目标: 边界冻结——Candidate = 生成态（临时，会话内）；Proposal = 决策态
+      （可审计，pending_proposals）；Applied Revision = 资产版本（永久）。
+      规则：LLM output → Candidate →（user-visible）→ Proposal →
+      （approval）→ Artifact Version；禁止 LLM output → Artifact。
+      影响未来 Scene / Voice / Visual Revision
+类型: 边界声明 | 涉及: Runtime-State 5.1 / UI-Interaction 5.1 | 状态: ✅ 已登记（M1-Freeze-Audit B 节）
+```
+
+**C-019 Revision Context v1 冻结（候选生成输入边界）**
+
+```
+现状: A-007 Step Context 注入 narration / purpose / visual_hint / facts / terms
+目标: 冻结输入边界——required: current narration / step purpose / visual intent /
+      referenced facts（≤5 条）；optional: adjacent step summary（M1 未启用）；
+      excluded: entire script / user history / previous rejected candidates /
+      hidden reasoning。未来多轮 Agent 不得向此列表追加上下文
+类型: 边界冻结 | 涉及: Runtime-State 5.1（candidate）/ services/revision.py |
+      状态: ✅ 已登记（M1-Freeze-Audit C 节）
+```
+
+**C-020 Quality Vocabulary v1（约束检查 ≠ 事实验证）**
+
+```
+现状: Revision Validator 的 source_constraint=checked 与 fact_check 语义
+      可能混用（checked 易被误读为"已验证"）
+目标: 三词统一——constraint_check（规则约束检查，确定性/半确定）/
+      fact_verification（语义事实验证，独立能力，M1 不虚假自动化）/
+      human_approval（人工确认，最终裁决）。
+      Revision Validator 属于 constraint_check；禁止演化成 fact_check=true
+类型: 词表统一 | 涉及: Runtime-State 5.5 / UI-Interaction 6.4 | 状态: ✅ 已登记（M1-Freeze-Audit D 节）
+```
+
 ## 三、销账规则
 
 - 每项落回对应文档后，状态改为"已同步"并注明落回位置
