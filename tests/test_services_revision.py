@@ -144,7 +144,7 @@ def test_generator_template_mode_fallback_original(tmp_path):
 def test_generator_rejects_unsupported_provider(tmp_path):
     store = _store_with_step(tmp_path)
     gen = RevisionCandidateGenerator(store, None)
-    with pytest.raises(ValueError, match="仅支持 script_step/narration"):
+    with pytest.raises(ValueError, match="不支持"):
         gen.generate("script_step", "visual_hint", "n_001", "x")
 
 

@@ -4,8 +4,8 @@ import pytest
 
 from src.core.artifacts import ArtifactStore
 from src.services import materialize, outline, script
-from src.services.scene_plan import (IntentValidator, ScenePlanner, generate_scene,
-                                     plan_scene)
+from src.services.scene_plan import (IntentValidator, ScenePlanner, apply_scene,
+                                     generate_scene, generate_scene_candidate)
 
 
 class FakeLLM:
@@ -115,20 +115,29 @@ def test_generator_exhausts_retries_then_fallback():
     assert len(llm.calls) == 3
 
 
-# ── plan_scene 端到端 ────────────────────────────────────
+# ── scene 候选生成 + 治理 apply（M3 Phase 1）────────────────
 
-def test_plan_scene_writes_with_script_version(tmp_path):
+def test_generate_candidate_no_write(tmp_path):
+    """C-027 落地：候选生成不落资产——scene 创建必须经 Proposal → Human accept。"""
     store = _store_with_script(tmp_path)
-    r = plan_scene(store, None, "n_001")
-    assert r["version"] == 1
-    assert r["scene"]["type"] in {"statement", "code", "comparison", "flow",
-                                  "timeline", "summary"}
+    r = generate_scene_candidate(store, None, "n_001")
+    assert r["candidate"]["type"] in {"statement", "code", "comparison", "flow",
+                                      "timeline", "summary"}
+    assert r["selection"]["origin"] in {"declared", "heuristic"}
+    assert store.read("scene") is None  # 不落盘（越权路径不存在）
+
+
+def test_apply_scene_creates_artifact(tmp_path):
+    store = _store_with_script(tmp_path)
+    r = generate_scene_candidate(store, None, "n_001")
+    v = apply_scene(store, r["candidate"], "cr_scene_n_001")
+    assert v == 1
     sc = store.read("scene")
     assert sc["generated_from"] == [{"artifact": "script", "version": 1}]
 
 
-def test_plan_scene_llm_output_validated(tmp_path):
-    """LLM 输出带布局字段 → 强校验拒绝 → 反馈重试。"""
+def test_generate_candidate_llm_output_validated(tmp_path):
+    """LLM 输出带布局字段 → 强校验拒绝 → 反馈重试（候选层校验不变）。"""
     store = _store_with_script(tmp_path)
     llm = FakeLLM([
         '{"type": "statement", "purpose": "x", "headline": "H",'
@@ -136,12 +145,6 @@ def test_plan_scene_llm_output_validated(tmp_path):
         '{"type": "statement", "purpose": "x", "headline": "H",'
         ' "body": [{"kind": "text", "content": "c"}]}',
     ])
-    r = plan_scene(store, llm, "n_001")
-    assert r["scene"]["type"] == "statement"
+    r = generate_scene_candidate(store, llm, "n_001")
+    assert r["candidate"]["type"] == "statement"
     assert len(llm.calls) == 2
-
-
-def test_plan_scene_hint_changes_type(tmp_path):
-    store = _store_with_script(tmp_path)
-    r = plan_scene(store, None, "n_001")
-    assert r["selection"]["origin"] in {"declared", "heuristic"}

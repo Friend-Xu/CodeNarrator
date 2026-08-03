@@ -34,7 +34,7 @@ def apply_finalize(store: ArtifactStore) -> dict:
     （apply 即 Human 确认），generated_from 带版本（E-003）。
     """
     if not store.read("scene"):
-        raise RuntimeError("scene 不存在，先 plan_scene")
+        raise RuntimeError("scene 不存在，先 propose_scene 并确认")
 
     title = (store.read("material") or {}).get("content", {}).get("title", "?")
     deps = dependencies(store)

@@ -14,8 +14,8 @@ from src.core.artifacts import ArtifactStore
 from src.core.models import RevisionCandidate, RevisionValidation
 from src.utils.llm_text import DEFENSE_MARKERS, FORBIDDEN_WORDS, rewrite_with_guard
 
-# M1 只支持一种 provider 组合；其余显式报错（防过早泛化）
-SUPPORTED = {("script_step", "narration")}
+# 支持 provider 组合（M3 Phase 1：+ scene body/type；其余显式报错，防过早泛化）
+SUPPORTED = {("script_step", "narration"), ("scene", "body"), ("scene", "scene_type")}
 
 NARRATION_MAX_LEN = 60
 
@@ -155,14 +155,22 @@ class ScriptNarrationRevisionProvider:
 
 
 class RevisionCandidateGenerator:
-    """内部泛化边界：provider 分发；M1 仅 script_step/narration，其余显式报错。"""
+    """内部泛化边界：provider 分发；M1 仅 script_step/narration，其余显式报错。
+
+    M3 Phase 1：scene 修订 provider 注册（SceneBody/SceneType，C-032 R2）。
+    """
 
     def __init__(self, store: ArtifactStore, llm):
         self._providers = {
             ScriptNarrationRevisionProvider.kind: ScriptNarrationRevisionProvider(store, llm)}
+        # scene provider 动态注册（避免 revision.py 与 scene_plan 循环依赖）
+        from src.services.scene_revision import (SceneBodyRevisionProvider,
+                                                 SceneTypeRevisionProvider)
+        self._providers[SceneBodyRevisionProvider.kind] = SceneBodyRevisionProvider(store, llm)
+        self._providers[SceneTypeRevisionProvider.kind] = SceneTypeRevisionProvider(store, llm)
 
     def generate(self, artifact_type: str, field: str, step_id: str, intent: str) -> dict:
         provider = self._providers.get((artifact_type, field))
         if provider is None:
-            raise ValueError(f"M1 仅支持 script_step/narration，收到 {(artifact_type, field)}")
+            raise ValueError(f"不支持 {(artifact_type, field)}")
         return provider.generate(step_id, intent)

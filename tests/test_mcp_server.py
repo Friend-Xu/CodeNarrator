@@ -13,7 +13,8 @@ from src.agent import mcp_server as srv
 EXPECTED_TOOLS = {
     "collect_material", "propose_outline", "select_outline", "write_script",
     "rewrite_script_step_narration", "propose_revision", "apply_revision",
-    "plan_scene", "render_preview", "propose_finalize", "apply_finalize",
+    "propose_scene", "accept_scene", "propose_scene_revision",
+    "apply_scene_revision", "render_preview", "propose_finalize", "apply_finalize",
     "list_material_requests", "resolve_material_request", "upload_material",
     "approve_step", "create_project", "open_project", "list_projects",
     "generate_audio", "generate_subtitle", "evaluate_quality",
@@ -46,9 +47,14 @@ def test_full_chain_via_tools(tmp_path, monkeypatch):
     assert r["ok"] and r["version"] == 1
     r = json.loads(srv.write_script())
     assert r["ok"]
-    r = json.loads(srv.plan_scene("n_001"))
-    assert r["ok"] and r["scene"]["type"] in {
+    # Scene 创建治理（M3 Phase 1）：候选 → Proposal → Human accept
+    r = json.loads(srv.propose_scene("n_001"))
+    assert r["need_user_confirm"] and r["scene"]["type"] in {
         "statement", "comparison", "code", "flow", "timeline", "summary"}
+    assert srv._store().read("scene") is None  # propose 不落资产
+    r = json.loads(srv.accept_scene(r["proposal_id"]))
+    assert r["ok"] and r["version"] == 1
+    assert srv._store().read("scene")["generated_from"][0]["artifact"] == "script"
     r = json.loads(srv.render_preview("n_001"))
     assert r["ok"] and r["artifact_id"] == "preview_n_001"
 
@@ -71,7 +77,8 @@ def test_approval_transaction_two_phase(tmp_path, monkeypatch):
     r = json.loads(srv.apply_revision(prop["proposal_id"]))
     assert r["ok"] and r["version"] == 2  # apply 生效
     # 修订后 script v2 → 生成 scene 下游
-    srv.plan_scene("n_001")
+    p = json.loads(srv.propose_scene("n_001"))
+    json.loads(srv.accept_scene(p["proposal_id"]))
     assert srv._store().is_stale("scene") is False
 
 
@@ -166,7 +173,8 @@ def test_approve_step_no_version_bump_no_false_stale(tmp_path, monkeypatch):
     srv.propose_outline(target_sec=90)
     srv.select_outline(0)
     srv.write_script()
-    srv.plan_scene("n_001")
+    p = json.loads(srv.propose_scene("n_001"))
+    json.loads(srv.accept_scene(p["proposal_id"]))
 
     r = json.loads(srv.approve_step("n_001"))
     assert r["ok"] and r["status"] == "approved" and r["version"] == 1
@@ -316,6 +324,50 @@ def test_apply_revision_auto_snapshot(tmp_path, monkeypatch):
     from src.services.quality import quality_view
     view = quality_view(srv._store())
     assert view is not None and view["artifact_version"] == 2
+
+
+def test_scene_revision_via_tool(tmp_path, monkeypatch):
+    """M3 Phase 1：Scene 修订流——候选 → 提案 → apply → scene v+1（R1~R5）。"""
+    monkeypatch.setattr(srv, "_workspace_dir", str(tmp_path / "ws"))
+    monkeypatch.setattr(srv, "_llm", lambda: None)
+    store = srv._store()
+    store.write("script", {"title": "t", "chapters": [{
+        "id": "c1", "title": "c", "purpose": "p", "duration_sec": 30,
+        "steps": [{"id": "n_001",
+                   "purpose": {"intent": "explain", "key_message": "k"},
+                   "narration": "Claude Code 是一个 AI 编程工具",
+                   "duration_sec": 8, "visual_hint": "卡片"}]}]})
+    p = json.loads(srv.propose_scene("n_001"))
+    json.loads(srv.accept_scene(p["proposal_id"]))
+    assert store.current_version("scene") == 1
+
+    # 模板模式：候选=原文（R2 单候选 + old/new 对照）
+    r = json.loads(srv.propose_scene_revision("n_001", "body", "更直观"))
+    assert r["need_user_confirm"] and r["proposal_id"] == "rev_scene_body_n_001"
+    assert r["candidate"]["old_value"] == r["candidate"]["new_value"]
+    assert r["validation"]["entity_integrity"] == "pass"
+    assert "模板模式" in r["warning"]
+
+    r = json.loads(srv.apply_scene_revision(r["proposal_id"]))
+    assert r["ok"] and r["version"] == 2  # R3 受控应用：old+1 == new
+    # R4：scene v+1 后 preview 重渲染不假失效
+    assert store.is_stale("scene") is False
+    r = json.loads(srv.render_preview("n_001"))
+    assert r["ok"]
+
+    r = json.loads(srv.apply_scene_revision("rev_scene_body_n_001"))  # 重复 apply
+    assert not r["ok"] and "已应用" in r["error"]
+
+
+def test_human_only_tools_annotated(tmp_path, monkeypatch):
+    """C-037 §6（Phase 1 伴生）：决策权工具标注存在（Tool availability ≠
+    Authority enforcement——防线 = UI 确认流 + MCP 权限系统）。"""
+    monkeypatch.setattr(srv, "_workspace_dir", str(tmp_path / "ws"))
+    for name in srv.HUMAN_ONLY_TOOLS:
+        assert callable(getattr(srv, name)), f"{name} 未注册"
+        assert srv._is_human_only(name)
+    assert srv._is_human_only("propose_scene") is False  # 生成类不是 human-only
+    assert srv._is_human_only("propose_outline") is False
 
 
 def _mk_mock_tts():

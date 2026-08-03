@@ -117,6 +117,6 @@ def test_events_queue_has_proposal(client, tmp_path):
 
 
 def test_tool_error_emits_error_event(client):
-    r = client.post("/api/tools/plan_scene", json={"step_id": "n_001"})
+    r = client.post("/api/tools/propose_scene", json={"step_id": "n_001"})
     assert r.status_code == 200 and not r.json()["ok"]
     assert server._events[-1]["type"] == "ErrorOccurred"

@@ -76,14 +76,21 @@ def main() -> int:
     r = j(tools.write_script)
     print(f"[3] write_script → v{r.get('version')}")
 
-    # 4. 每步场景 + 预览
+    # 4. 每步场景 + 预览（M3 Phase 1：Scene 创建治理——候选 → Proposal → accept）
     steps = tools._store().read("script")["content"]["chapters"][0]["steps"]
     scene_types = []
     kind_sets = []
     for s in steps:
-        r = j(tools.plan_scene, s["id"])
-        scene_types.append(r["scene"]["type"])
-        kinds = [b["kind"] for b in r["scene"].get("body", [])]
+        before_v = tools._store().current_version("scene")
+        r = j(tools.propose_scene, s["id"])
+        assert r["need_user_confirm"]
+        assert tools._store().current_version("scene") == before_v  # propose 不落盘
+        r = j(tools.accept_scene, r["proposal_id"])
+        assert r["ok"] and r["version"] == before_v + 1  # Human accept 才落资产
+        scene = tools._store().read("scene")
+        assert scene["generated_from"][0]["artifact"] == "script"  # 治理落点
+        scene_types.append(scene["content"]["type"])
+        kinds = [b["kind"] for b in scene["content"].get("body", [])]
         kind_sets.append(set(kinds))
         j(tools.render_preview, s["id"])
     print(f"[4] 场景 ×{len(scene_types)} + 预览 ×{len(scene_types)} "
@@ -112,7 +119,8 @@ def main() -> int:
     plan = tools._store().regeneration_plan("script")
     for a in plan:
         if a == "scene":
-            j(tools.plan_scene, target)
+            r = j(tools.propose_scene, target)
+            j(tools.accept_scene, r["proposal_id"])
         elif a == "preview":
             j(tools.render_preview, target)
     after = {a: tools._store().current_version(a) for a in tools._store().all_artifacts()}

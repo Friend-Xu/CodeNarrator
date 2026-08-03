@@ -154,10 +154,12 @@ def _fallback_scene(step: dict, candidates: list[str]) -> dict:
     return parse_scene(base).model_dump()
 
 
-def plan_scene(store: ArtifactStore, llm, step_id: str) -> dict:
-    """强制入口：planner.plan(step.purpose, step.narration) → Generator → 写入 scene.json。
+def generate_scene_candidate(store: ArtifactStore, llm, step_id: str) -> dict:
+    """Scene 候选生成（C-027：AI 只产候选，不直写资产）。
 
+    强制入口：planner.plan(step.purpose, step.narration) → Generator。
     禁止 llm.generate_scene(narration)（Anti-pattern 最高级）。
+    不落盘——scene 资产创建经 Proposal → Human accept（M3 Phase 1 治理）。
     """
     script = store.read("script")
     if not script:
@@ -176,12 +178,23 @@ def plan_scene(store: ArtifactStore, llm, step_id: str) -> dict:
     candidates = planner.plan(purpose, step.narration, validator)
 
     scene_data = generate_scene(store, llm, step.model_dump(), candidates)
-    version = store.write("scene", scene_data,
-                          generated_from=[{"artifact": "script",
-                                           "version": script["version"]}])
-    return {"ok": True, "version": version, "scene": scene_data,
+    return {"candidate": scene_data, "step_id": step_id,
             "selection": {"origin": "declared" if not validator.hints else "heuristic",
                           "intent": purpose["intent"],
                           "candidates": candidates,
                           "hints": validator.hints,
                           "conflicts": validator.conflicts}}
+
+
+def apply_scene(store: ArtifactStore, candidate: dict, proposal_id: str) -> int:
+    """Scene 创建 apply handler（M3 Phase 1：Human accept 后落资产）。
+
+    scene 是单资产（每 step 生成覆盖，与 M1 现状一致）——覆盖合法，
+    但每次生成都经 Proposal → Human accept（创建路径无直写）。
+    """
+    script = store.read("script")
+    if not script:
+        raise RuntimeError("script 不存在，先 write_script")
+    return store.write("scene", candidate,
+                       generated_from=[{"artifact": "script",
+                                        "version": script["version"]}])

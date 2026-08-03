@@ -2,8 +2,13 @@
 
 工具：collect_material / propose_outline / select_outline / write_script /
 rewrite_script_step_narration（候选生成 A-007）/ propose_revision（两段式 propose 端）/
-apply_revision（apply 端）/ plan_scene / render_preview /
-propose_finalize / apply_finalize（高风险两段式演示）。
+apply_revision（apply 端）/ propose_scene + accept_scene（Scene 创建治理 C-027）/
+propose_scene_revision + apply_scene_revision（Scene 修订 C-032）/
+render_preview / propose_finalize / apply_finalize（高风险两段式演示）。
+
+Human-only 工具（C-037 §6）：HUMAN_ONLY_TOOLS —— apply/approve/select 类，
+防线 = UI 确认流（HTTP）+ MCP 权限系统（直连）；Tool availability ≠
+Authority enforcement。
 
 workspace 每项目一目录：环境变量 CODENARRATOR_WORKSPACE 或 --workspace。
 """
@@ -285,13 +290,113 @@ def reject_proposal(proposal_id: str, reason: str = "") -> str:
 # 候选暂存（A-007）：rewrite 产候选 → propose 合并（payload 承载）；会话级
 _candidates: dict = {}
 
+# C-037 §6（M3 Phase 1 伴生）：决策权工具标注——Tool availability ≠
+# Authority enforcement；防线 = UI 确认流（HTTP）+ MCP 权限系统（直连）
+HUMAN_ONLY_TOOLS = {"apply_revision", "apply_finalize", "approve_step",
+                    "select_outline", "reject_proposal", "accept_scene",
+                    "apply_scene_revision"}
+
+
+def _is_human_only(name: str) -> bool:
+    return name in HUMAN_ONLY_TOOLS
+
 
 @mcp.tool()
-def plan_scene(step_id: str = "n_001") -> str:
-    """Scene Planning：planner.plan(purpose, narration) → Scene IR（强校验）。"""
+def propose_scene(step_id: str = "n_001") -> str:
+    """【候选生成 C-027 落地】Scene 候选 → Proposal（不落资产）。
+
+    Scene 创建治理（M3 Phase 1）：AI 只产候选，Human accept 才写 scene 资产。
+    """
     try:
-        from src.services.scene_plan import plan_scene
-        return _ok(**plan_scene(_store(), llm=_llm(), step_id=step_id))
+        from src.services.proposal import ProposalService
+        from src.services.scene_plan import generate_scene_candidate
+        r = generate_scene_candidate(_store(), llm=_llm(), step_id=step_id)
+        svc = ProposalService(_workspace_dir)
+        svc.create({"proposal_id": f"cr_scene_{step_id}", "type": "creation",
+                    "target": {"artifact_id": "scene", "step_id": step_id},
+                    "change_summary": f"Scene {step_id} 候选（{r['candidate']['type']}）",
+                    "impact_set": ["scene", "preview"],
+                    "payload": {"scene": r["candidate"], "selection": r["selection"]}})
+        return json.dumps({"need_user_confirm": True,
+                           "proposal_id": f"cr_scene_{step_id}",
+                           "scene": r["candidate"], "selection": r["selection"]},
+                          ensure_ascii=False)
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def accept_scene(proposal_id: str) -> str:
+    """【Human Decision】接受 Scene Proposal → scene 资产创建（先 apply 后 transition）。
+
+    generated_from 带 script 版本 + proposal_id 可回溯（C-035）。
+    """
+    try:
+        from src.services.proposal import ProposalService
+        from src.services.scene_plan import apply_scene
+        svc = ProposalService(_workspace_dir)
+        prop = svc.get(proposal_id)
+        if prop["type"] != "creation" or prop["target"].get("artifact_id") != "scene":
+            raise ValueError(f"非 scene 提案: {proposal_id}")
+        if prop["status"] == "accepted":
+            raise ValueError(f"提案已应用: {proposal_id}")
+        v = apply_scene(_store(), prop["payload"]["scene"], proposal_id)
+        svc.transition(proposal_id, "accepted")
+        return _ok(version=v, artifact_id="scene")
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def propose_scene_revision(step_id: str, field: str, intent: str) -> str:
+    """【C-032 R2/R3 落地】Scene 修订意图 → 候选 → 修订提案（不落资产）。
+
+    支持 field: body | scene_type；单候选 + old/new 对照；
+    Human apply 才更新 scene 资产（R3 受控应用）。
+    """
+    try:
+        from src.core.models import RevisionProposal
+        from src.services.proposal import ProposalService
+        from src.services.revision import RevisionCandidateGenerator
+        result = RevisionCandidateGenerator(_store(), _llm()).generate(
+            "scene", field, step_id, intent)
+        if "error" in result:
+            return _err(RuntimeError(result["error"]))
+        cand = result["candidate"].model_dump()
+        pid = f"rev_scene_{field}_{step_id}"
+        svc = ProposalService(_workspace_dir)
+        svc.create({"proposal_id": pid, "type": "revision",
+                    "target": {"artifact_id": "scene", "step_id": step_id,
+                               "field": field},
+                    "change_summary": f"Scene {step_id} {field} 修订",
+                    "impact_set": ["scene", "preview"],
+                    "payload": cand, "validation": result["validation"].model_dump()})
+        out = {"need_user_confirm": True, "proposal_id": pid,
+               "candidate": cand, "validation": result["validation"].model_dump()}
+        if "warning" in result:
+            out["warning"] = result["warning"]
+        return _ok(**out)
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def apply_scene_revision(proposal_id: str) -> str:
+    """【Human Decision】接受 Scene 修订提案 → scene v+1（受控应用）。"""
+    try:
+        from src.services.proposal import ProposalService
+        from src.services.scene_revision import apply_scene_revision
+        svc = ProposalService(_workspace_dir)
+        prop = svc.get(proposal_id)
+        if prop["type"] != "revision" or prop["target"].get("artifact_id") != "scene":
+            raise ValueError(f"非 scene 修订提案: {proposal_id}")
+        if prop["status"] == "accepted":
+            raise ValueError(f"提案已应用: {proposal_id}")
+        v = apply_scene_revision(_store(), prop["target"]["step_id"],
+                                 prop["target"]["field"],
+                                 prop["payload"]["new_value"])
+        svc.transition(proposal_id, "accepted")
+        return _ok(version=v, artifact_id="scene")
     except Exception as e:
         return _err(e)
 
@@ -355,7 +460,7 @@ def render_preview(step_id: str = "n_001") -> str:
     try:
         scene = _store().read("scene")
         if not scene:
-            raise RuntimeError("scene 不存在，先 plan_scene")
+            raise RuntimeError("scene 不存在，先 propose_scene 并确认")
         out = HtmlRenderer().render(scene["content"], context={"step_id": step_id})
         v = _store().write("preview", out["content"],
                            generated_from=[{"artifact": "scene",
