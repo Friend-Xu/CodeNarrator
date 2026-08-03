@@ -72,6 +72,49 @@ def collect_material(source_path: str) -> str:
 
 
 @mcp.tool()
+def create_project(project_name: str, template: str = "default", workspace_path: str = "") -> str:
+    """【Project Lifecycle Entry】创建项目：Workspace Bootstrap（§6.1 骨架 + project.json）。
+
+    GUI 不得自行 mkdir——必须经此工具（P2 边界）；已存在且非空 → 拒绝不覆盖。
+    workspace_path 缺省 → <当前项目根>/<project_name>。
+    """
+    global _workspace_dir
+    try:
+        from src.services.project import create
+        path = workspace_path or str(Path(_workspace_dir).parent / project_name)
+        r = create(path, project_name, template)
+        _workspace_dir = path
+        return _ok(**r)
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def open_project(workspace_path: str) -> str:
+    """【Project Lifecycle Entry】切换当前项目（重启恢复入口，P2 Case 2）。"""
+    global _workspace_dir
+    try:
+        root = Path(workspace_path)
+        if not (root / "project.json").exists():
+            raise FileNotFoundError(f"非项目目录（缺 project.json）: {workspace_path}")
+        _workspace_dir = workspace_path
+        return _ok(workspace_path=str(root.resolve()))
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def list_projects() -> str:
+    """项目列表（Application Shell 切换入口）：扫描当前项目根下的项目目录。"""
+    try:
+        from src.services.project import list_projects
+        base = str(Path(_workspace_dir).parent)
+        return _ok(projects=list_projects(base))
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
 def list_material_requests() -> str:
     """MaterialRequest 投影：scene 引用需求 + 用户响应状态（只读派生）。"""
     try:

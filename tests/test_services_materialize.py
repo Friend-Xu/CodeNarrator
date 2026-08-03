@@ -73,8 +73,8 @@ def test_material_requests_derived_open_readonly(tmp_path):
     assert r["target"] == {"artifact_id": "script", "step_id": "n_001"}
     assert r["type"] == "visual_reference"
     assert r["status"] == "open"  # 未响应 → 派生默认 open
-    # 投影只读：不写盘
-    assert not (store.root / "material_requests.json").exists()
+    # 投影只读：不写盘（runtime entity 归 session/，不进资产根）
+    assert not (store.root / "session" / "material_requests.json").exists()
 
 
 def test_resolve_three_actions_persisted(tmp_path):
@@ -91,11 +91,12 @@ def test_resolve_three_actions_persisted(tmp_path):
                                              note="占位符渲染")
     assert r["status"] == "skipped"  # skip 显式标记缺口不补（防重复提出）
 
-    # 刷新后状态保持（P1 Case 2）
+    # 刷新后状态保持（P1 Case 2）——落盘于 session/（§6.1 runtime entity 归位）
     reqs = {x["request_id"]: x for x in materialize.material_requests(store)}
     assert reqs["mr_material/image01"]["status"] == "resolved"
     assert reqs["mr_material/image01"]["annotation"] == "类似工业机械臂结构图"
     assert reqs["mr_material/image02"]["status"] == "skipped"
+    assert (store.root / "session" / "material_requests.json").exists()
 
     try:
         materialize.resolve_material_request(store, "mr_material/image01", "bad")

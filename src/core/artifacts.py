@@ -13,8 +13,11 @@ from pathlib import Path
 
 VERSION_FILE = re.compile(r"^(?P<artifact>.+)_v(?P<version>\d+)\.json$")
 
-# 根目录中的非资产文件（运行时实体状态 / 派生缓存），不计入资产集合
-_NON_ARTIFACT_FILES = {".stale_cache.json", "material_requests.json"}
+# 根目录中的非资产文件（§6.1 根目录本就含 stale_index/design_token 等非资产文件；
+# 项目元数据与旧版运行时实体状态同列），不计入资产集合
+# （runtime entity 现归 session/ 子目录，天然不被根目录扫描）
+_NON_ARTIFACT_FILES = {".stale_cache.json", "stale_index.json", "material_requests.json",
+                       "project.json", "design_token.json"}
 
 
 class ArtifactStore:
@@ -121,8 +124,11 @@ class ArtifactStore:
                         for p in sorted(self.versions_dir.glob("*_v*.json")))
 
     def stale_view(self) -> list[str]:
-        """派生视图：索引缓存，键 = versions 目录指纹；永不写入资产文档。"""
-        cache_p = self.root / ".stale_cache.json"
+        """派生视图：索引缓存（stale_index.json，§6.1 命名），键 = versions 目录指纹。
+
+        缓存可删除重建（Derived Cache，非 Source of Truth）；永不写入资产文档。
+        """
+        cache_p = self.root / "stale_index.json"
         cache = json.loads(cache_p.read_text(encoding="utf-8")) if cache_p.exists() else {}
         key = self._cache_key()
         if cache.get("key") != key:

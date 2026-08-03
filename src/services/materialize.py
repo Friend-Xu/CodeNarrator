@@ -17,7 +17,7 @@ from src.core.artifacts import ArtifactStore
 from src.core.models import Fact, Knowledge, Material
 
 TEXT_SUFFIXES = {".md", ".txt", ".py", ".json", ".yaml", ".yml", ".toml", ".rst"}
-REQUESTS_FILE = "material_requests.json"
+REQUESTS_FILE = "session/material_requests.json"  # runtime entity 归位 §6.1（不污染资产根）
 _ASSET_DIR = "assets"
 
 
@@ -118,8 +118,10 @@ def _load_requests(store: ArtifactStore) -> dict[str, dict]:
 
 
 def _save_requests(store: ArtifactStore, requests: dict[str, dict]) -> None:
-    (store.root / REQUESTS_FILE).write_text(
-        json.dumps(list(requests.values()), ensure_ascii=False, indent=2), encoding="utf-8")
+    p = store.root / REQUESTS_FILE
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(list(requests.values()), ensure_ascii=False, indent=2),
+                 encoding="utf-8")
 
 
 def _request_id(asset_id: str) -> str:

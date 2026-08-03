@@ -15,7 +15,7 @@ EXPECTED_TOOLS = {
     "rewrite_script_step_narration", "propose_revision", "apply_revision",
     "plan_scene", "render_preview", "propose_finalize", "apply_finalize",
     "list_material_requests", "resolve_material_request", "upload_material",
-    "approve_step",
+    "approve_step", "create_project", "open_project", "list_projects",
 }
 
 
@@ -188,3 +188,30 @@ def test_material_request_three_actions_via_tools(tmp_path, monkeypatch):
     r = json.loads(srv.upload_material("mr_material/arch", str(src)))
     assert r["ok"] and r["status"] == "resolved"
     assert (store.root / "assets" / "mr_material_arch_arch.png").exists()
+
+
+def test_project_lifecycle_via_tools(tmp_path, monkeypatch):
+    """P2 Case 1/3：创建（bootstrap）→ 拒绝覆盖 → 列表 → 切换。"""
+    base = tmp_path / "base"
+    base.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(srv, "_workspace_dir", str(base / "demo"))
+
+    r = json.loads(srv.create_project("new_proj"))
+    assert r["ok"] and r["project_name"] == "new_proj"
+    ws = base / "new_proj"
+    assert (ws / "project.json").exists() and (ws / "session").is_dir()
+    assert srv._workspace_dir == str(ws)  # 创建后自动切换
+
+    (ws / "x.txt").write_text("x", encoding="utf-8")
+    r = json.loads(srv.create_project("new_proj"))
+    assert not r["ok"] and "拒绝覆盖" in r["error"]  # 非空 → 不覆盖
+
+    r = json.loads(srv.list_projects())
+    assert r["ok"] and any(p["name"] == "new_proj" for p in r["projects"])
+
+    r = json.loads(srv.open_project(str(base / "demo")))
+    assert not r["ok"] and "project.json" in r["error"]  # 非项目目录
+
+    (ws / "x.txt").unlink()
+    r = json.loads(srv.open_project(str(ws)))
+    assert r["ok"] and srv._workspace_dir == str(ws)  # 重启恢复入口

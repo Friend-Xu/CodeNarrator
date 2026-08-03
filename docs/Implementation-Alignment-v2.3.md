@@ -15,6 +15,8 @@
 | C-016 | MaterialRequest 消费闭环（P1） | 三动作 spec-only（resolve_material 会话态、未暴露、GUI 静态卡） | 三动作落盘持久化（workspace/material_requests.json，刷新后保持）；/api/upload 浏览器上传；GUI 卡片消费投影；**skip → skipped**（显式"缺口已知但不补"，防 Agent 重复提出——修正 5.2 动作描述"保持 open 可后补"与状态表 skipped 的矛盾） | ✅ 已同步（materialize.py / server.py / GUI） |
 | C-017 | approve 语义（步骤级状态转移） | 草案 script version++；ArtifactStore.approve 为资产级 bump | 步骤级 approve = update_content 当前指针内容写：**不产生新版本、不改资产级 status**（对齐 4.1 draft→approved 版本不变，防下游假失效）；投影 step.status 取自 step 字段而非资产 status | ✅ 已同步（artifacts.py / script.py / server.py / GUI） |
 | C-018 | P1 实现边界（三不做） | — | 不做：自动素材搜索（Agent 能力 M2+）/ 素材质量评分（依赖 QualitySnapshot）/ Material Planner（Agent 自动决定素材）；当前 = Agent 提出需求 + Human 响应（UserWorkflow 4.1 P1 主动） | ✅ 已登记（P1 范围冻结） |
+| C-019 | Project Lifecycle Entry（P2） | 无项目创建/切换能力（新建项目为本地 demo） | ProjectService.create：Workspace Bootstrap（§6.1 骨架 + project.json），GUI 不得自行 mkdir（Button → Workflow Action → Service → Bootstrap）；open_project（重启恢复入口）/ list_projects（Shell 切换）；Project State 只 exists/opened（不引入 creating/analyzing/ready）；已存在非空 → 拒绝不覆盖。P2 不做：向导 / 模板系统（M1 仅 default 保留接口）/ 项目管理器 | ✅ 已同步（project.py / mcp_server / GUI） |
+| C-020 | Runtime Storage Boundary（存储三层分离） | 根目录平铺（material_requests.json 曾污染 all_artifacts → 投影 500） | runtime entity 归 session/（material_requests.json + snapshot）；派生缓存 stale_index.json（§6.1 命名，替代 .stale_cache.json）；根目录非资产文件统一排除名单（project.json / design_token.json / stale_index）；artifact 当前指针仍居根（§6.1 契约） | ✅ 已同步（artifacts.py / materialize.py） |
 
 ## 附：实现边界与代码处置
 
