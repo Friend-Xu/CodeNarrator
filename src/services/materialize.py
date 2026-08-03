@@ -3,10 +3,13 @@
 对齐 UserWorkflow 5 素材池与资产需求：
 - 事实条目 + 源引用（每条绑定原文，文案引用条目编号 → 编造可检测）
 - AssetRequirement = 素材池上的派生视图（A-005：Scene IR 只声明依赖，不携带生命周期）
-- MaterialRequest 三动作：上传（必须确认）/ 使用示意（默认可用、可替换）/ 跳过（占位符渲染、请求保持 open）
+- MaterialRequest 三动作（P1 落盘版）：upload/reference → resolved；
+  skip → skipped（显式标记"缺口已知但不补"，防 Agent 重复提出）
 - 素材缺失不阻塞生成（A-001）
 """
 
+import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -14,6 +17,8 @@ from src.core.artifacts import ArtifactStore
 from src.core.models import Fact, Knowledge, Material
 
 TEXT_SUFFIXES = {".md", ".txt", ".py", ".json", ".yaml", ".yml", ".toml", ".rst"}
+REQUESTS_FILE = "material_requests.json"
+_ASSET_DIR = "assets"
 
 
 def _read_texts(source_path: str) -> tuple[str, str, list[str]]:
@@ -102,17 +107,82 @@ def asset_requirements(store: ArtifactStore) -> list[dict]:
     } for b in refs]
 
 
-def resolve_material(store: ArtifactStore, asset_id: str, action: str) -> dict:
-    """MaterialRequest 三动作（会话态，不写资产文档）。
+def _load_requests(store: ArtifactStore) -> dict[str, dict]:
+    p = store.root / REQUESTS_FILE
+    if not p.exists():
+        return {}
+    try:
+        return {r["asset_id"]: r for r in json.loads(p.read_text(encoding="utf-8"))}
+    except (json.JSONDecodeError, KeyError):
+        return {}
 
-    upload: 必须确认（调用方负责确认流）；ai: 示意默认可用、可替换；
-    skip: 占位符渲染、请求保持 open（不标记 resolved）。
+
+def _save_requests(store: ArtifactStore, requests: dict[str, dict]) -> None:
+    (store.root / REQUESTS_FILE).write_text(
+        json.dumps(list(requests.values()), ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _request_id(asset_id: str) -> str:
+    return f"mr_{asset_id}"  # 稳定 id：由 asset_id 派生（投影可重现）
+
+
+def material_requests(store: ArtifactStore) -> list[dict]:
+    """MaterialRequest 投影（只读派生，不写盘）：scene 引用需求 + 用户响应合并。
+
+    未响应需求 → status=open（派生默认，无需落盘）；
+    已响应 → 文件中的 status/annotation（refresh 后保持，P1 Case 2）。
     """
-    if action not in {"upload", "ai", "skip"}:
-        raise ValueError("action 必须是 upload/ai/skip")
-    return {
-        "asset_id": asset_id,
-        "action": action,
-        "status": "resolved" if action in {"upload", "ai"} else "open",
-        "note": "占位符渲染，素材后补" if action == "skip" else "AI 示意可替换",
-    }
+    known = _load_requests(store)
+    out = []
+    for req in asset_requirements(store):
+        asset_id = req["asset_id"]
+        r = known.get(asset_id)
+        out.append({
+            "request_id": _request_id(asset_id),
+            "asset_id": asset_id,
+            "target": {"artifact_id": "script",
+                       "step_id": (req["referenced_by"] or ["?"])[0]},
+            "type": "visual_reference",
+            "description": req["description"],
+            "status": r["status"] if r else "open",
+            "annotation": (r or {}).get("annotation", ""),
+        })
+    return out
+
+
+def resolve_material_request(store: ArtifactStore, request_id: str, action: str,
+                             note: str = "") -> dict:
+    """MaterialRequest 三动作（写操作，落盘 material_requests.json）。
+
+    upload / reference → resolved（用户已响应）；
+    skip → skipped（显式标记"缺口已知但不补"，防 Agent 重复提出）。
+    """
+    if action not in {"upload", "reference", "skip"}:
+        raise ValueError("action 必须是 upload/reference/skip")
+    requests = _load_requests(store)
+    asset_id = request_id[3:] if request_id.startswith("mr_") else request_id
+    if asset_id not in requests:
+        # 首次响应：从当前派生需求创建记录（未响应时投影默认 open，无需落盘）
+        active = {r["asset_id"] for r in material_requests(store)}
+        if asset_id not in active:
+            raise KeyError(f"未知素材请求: {request_id}")
+        requests[asset_id] = {"request_id": request_id, "asset_id": asset_id,
+                              "status": "open", "annotation": ""}
+    requests[asset_id]["status"] = "resolved" if action != "skip" else "skipped"
+    requests[asset_id]["annotation"] = note
+    _save_requests(store, requests)
+    return {"request_id": request_id, "action": action,
+            "status": requests[asset_id]["status"], "note": note}
+
+
+def upload_material(store: ArtifactStore, request_id: str, file_path: str) -> dict:
+    """上传素材：文件复制到 workspace/assets/，请求 → resolved（P1 Action 1）。"""
+    src = Path(file_path)
+    if not src.exists():
+        raise FileNotFoundError(file_path)
+    asset_dir = store.root / _ASSET_DIR
+    asset_dir.mkdir(exist_ok=True)
+    target = asset_dir / f"{request_id.replace('/', '_')}_{src.name}"
+    shutil.copyfile(src, target)
+    return resolve_material_request(store, request_id, "upload",
+                                    note=str(target.relative_to(store.root)))

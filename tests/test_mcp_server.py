@@ -14,6 +14,8 @@ EXPECTED_TOOLS = {
     "collect_material", "propose_outline", "select_outline", "write_script",
     "rewrite_script_step_narration", "propose_revision", "apply_revision",
     "plan_scene", "render_preview", "propose_finalize", "apply_finalize",
+    "list_material_requests", "resolve_material_request", "upload_material",
+    "approve_step",
 }
 
 
@@ -140,3 +142,49 @@ def test_propose_finalize_two_phase(tmp_path, monkeypatch):
     assert prop["need_user_confirm"] and prop["risk"] == "high"
     r = json.loads(srv.apply_finalize())
     assert r["ok"] and r["status"] == "finalized"
+
+
+def test_approve_step_no_version_bump_no_false_stale(tmp_path, monkeypatch):
+    """P1 Case 3：approve → Runtime 状态转移；版本不变 → 下游不假失效。"""
+    monkeypatch.setattr(srv, "_workspace_dir", str(tmp_path / "ws"))
+    monkeypatch.setattr(srv, "_llm", lambda: None)
+    src = tmp_path / "a.md"
+    src.write_text("# 主题\n\n正文内容。", encoding="utf-8")
+    srv.collect_material(str(src))
+    srv.propose_outline(target_sec=90)
+    srv.select_outline(0)
+    srv.write_script()
+    srv.plan_scene("n_001")
+
+    r = json.loads(srv.approve_step("n_001"))
+    assert r["ok"] and r["status"] == "approved" and r["version"] == 1
+    sc = srv._store().read("script")
+    assert sc["content"]["chapters"][0]["steps"][0]["status"] == "approved"
+    assert sc["content"]["chapters"][0]["steps"][1].get("status", "draft") == "draft"
+    assert sc["status"] == "draft"  # 步骤级批准不改资产级状态
+    assert srv._store().current_version("script") == 1  # 版本不变
+    assert srv._store().is_stale("scene") is False  # 无假失效
+
+
+def test_material_request_three_actions_via_tools(tmp_path, monkeypatch):
+    """P1 Case 1/2：scene 引用 → 请求 open → 三动作 → 刷新后状态保持。"""
+    monkeypatch.setattr(srv, "_workspace_dir", str(tmp_path / "ws"))
+    monkeypatch.setattr(srv, "_llm", lambda: None)
+    store = srv._store()
+    store.write("scene", {"type": "statement", "step_id": "n_001",
+                          "body": [{"kind": "reference", "source": "material/arch",
+                                    "content": "架构图"}]})
+
+    r = json.loads(srv.list_material_requests())
+    assert r["ok"] and r["requests"][0]["status"] == "open"
+
+    r = json.loads(srv.resolve_material_request("mr_material/arch", "skip", note="占位符"))
+    assert r["ok"] and r["status"] == "skipped"
+    r = json.loads(srv.list_material_requests())
+    assert r["requests"][0]["status"] == "skipped"  # 刷新保持
+
+    src = tmp_path / "arch.png"
+    src.write_bytes(b"x")
+    r = json.loads(srv.upload_material("mr_material/arch", str(src)))
+    assert r["ok"] and r["status"] == "resolved"
+    assert (store.root / "assets" / "mr_material_arch_arch.png").exists()

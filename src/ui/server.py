@@ -14,7 +14,7 @@ import json
 import sys
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, File, Form, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -73,7 +73,7 @@ def _projection() -> dict:
                 steps.append({"id": s["id"], "narration": s.get("narration", ""),
                               "duration_sec": s.get("duration_sec", 0),
                               "intent": s.get("purpose", {}).get("intent", ""),
-                              "status": script["status"]})
+                              "status": s.get("status", "draft")})
     scene = store.read("scene")
     scene_view = None
     if scene:
@@ -81,12 +81,13 @@ def _projection() -> dict:
                       "step_id": scene["content"].get("step_id", "?"),
                       "version": scene["version"], "stale": store.is_stale("scene")}
 
-    from src.services.materialize import asset_requirements
+    from src.services.materialize import asset_requirements, material_requests
     return {
         "assets": assets,
         "steps": steps,
         "scene": scene_view,
         "asset_requirements": asset_requirements(store),
+        "material_requests": material_requests(store),
         "stale_view": store.stale_view(),
         "events": _events[-20:],
     }
@@ -118,6 +119,23 @@ async def run_tool(name: str, body: dict) -> JSONResponse:
     else:
         emit("ErrorOccurred", {"tool": name, "error": result.get("error", "")})
     return JSONResponse(result)
+
+
+@app.post("/api/upload")
+async def upload_material(request_id: str = Form(...), file: UploadFile = File(...)) -> JSONResponse:
+    """浏览器上传素材：保存到 workspace/assets/，请求 → resolved（P1 Case 1）。"""
+    try:
+        store = _store()
+        asset_dir = store.root / "assets"
+        asset_dir.mkdir(exist_ok=True)
+        safe = (file.filename or "upload").replace("\\", "_").replace("/", "_")
+        target = asset_dir / f"{request_id.replace('/', '_')}_{safe}"
+        target.write_bytes(await file.read())
+        from src.services.materialize import resolve_material_request
+        return JSONResponse(resolve_material_request(
+            store, request_id, "upload", note=str(target.relative_to(store.root))))
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
 
 
 @app.get("/api/events")

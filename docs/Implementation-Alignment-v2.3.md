@@ -12,8 +12,12 @@
 | C-013 | 拆解 step 3（materialize） | 素材收集 + 视觉素材清单 | 补 MaterialRequest 机制落地（A-001 占位符渲染 / A-002 示意分级 / A-005 Asset 泛化） | ✅ 已同步（拆解 step 3） |
 | C-014 | 拆解 step 9（端到端验收） | 三指标（Scene Coverage / Element Stability / Renderer Exception） | 加"单步反馈修改"验收场景（Revision Cost：单步反馈 → 只重生成该步下游，其他资产 mtime 不变） | ✅ 已同步（拆解 step 9，采纳） |
 | C-015 | 拆解 step 7（两段式高风险示例） | "两段式高风险示例" | 命名与 Runtime-State 5.3 对齐：Approval Transaction（propose → apply/cancel） | ✅ 已同步（拆解 step 7） |
+| C-016 | MaterialRequest 消费闭环（P1） | 三动作 spec-only（resolve_material 会话态、未暴露、GUI 静态卡） | 三动作落盘持久化（workspace/material_requests.json，刷新后保持）；/api/upload 浏览器上传；GUI 卡片消费投影；**skip → skipped**（显式"缺口已知但不补"，防 Agent 重复提出——修正 5.2 动作描述"保持 open 可后补"与状态表 skipped 的矛盾） | ✅ 已同步（materialize.py / server.py / GUI） |
+| C-017 | approve 语义（步骤级状态转移） | 草案 script version++；ArtifactStore.approve 为资产级 bump | 步骤级 approve = update_content 当前指针内容写：**不产生新版本、不改资产级 status**（对齐 4.1 draft→approved 版本不变，防下游假失效）；投影 step.status 取自 step 字段而非资产 status | ✅ 已同步（artifacts.py / script.py / server.py / GUI） |
+| C-018 | P1 实现边界（三不做） | — | 不做：自动素材搜索（Agent 能力 M2+）/ 素材质量评分（依赖 QualitySnapshot）/ Material Planner（Agent 自动决定素材）；当前 = Agent 提出需求 + Human 响应（UserWorkflow 4.1 P1 主动） | ✅ 已登记（P1 范围冻结） |
 
 ## 附：实现边界与代码处置
 
 - **M1 实现边界**：见 UI-Interaction v2.3 第 8 章（✅ 5 项 / ❌ 7 项清单）
+- **P1 实现边界**：MaterialRequest 三动作（upload/reference/skip）为唯一闭环；不做素材搜索/评分/自动规划（C-018）
 - **旧代码弃用范围**：方案书第十一章（待定——2026-08-03 决议：先 Target Architecture 再 Migration Strategy，代码处置策略确认后补充）

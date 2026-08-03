@@ -115,3 +115,23 @@ def apply_revision(store: ArtifactStore, step_id: str, field: str, value) -> int
         raise KeyError(f"step 不存在: {step_id}")
 
     return store.write("script", script.model_dump(), generated_from=cur["generated_from"])
+
+
+def approve_step(store: ArtifactStore, step_id: str) -> dict:
+    """step 状态转移 draft → approved（当前指针内容写，不产生新版本）。
+
+    对齐 Runtime-State 4.1：draft → approved 版本不变——status 转移不是
+    内容创作变化，bump 版本会触发下游假失效；
+    步骤级状态转移不改资产级 status（资产级确认是另一动作）。
+    """
+    cur = store.read("script")
+    if not cur:
+        raise RuntimeError("script 不存在")
+    content = dict(cur["content"])
+    for ch in content["chapters"]:
+        for s in ch["steps"]:
+            if s["id"] == step_id:
+                s["status"] = "approved"
+                v = store.update_content("script", content)
+                return {"step_id": step_id, "status": "approved", "version": v}
+    raise KeyError(f"step 不存在: {step_id}")

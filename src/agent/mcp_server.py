@@ -72,6 +72,37 @@ def collect_material(source_path: str) -> str:
 
 
 @mcp.tool()
+def list_material_requests() -> str:
+    """MaterialRequest 投影：scene 引用需求 + 用户响应状态（只读派生）。"""
+    try:
+        from src.services.materialize import material_requests
+        return _ok(requests=material_requests(_store()))
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def resolve_material_request(request_id: str, action: str, note: str = "") -> str:
+    """【User Decision】MaterialRequest 三动作：upload/reference → resolved；
+    skip → skipped（显式标记缺口不补，防重复提出）。落盘，刷新后保持。"""
+    try:
+        from src.services.materialize import resolve_material_request
+        return _ok(**resolve_material_request(_store(), request_id, action, note))
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def upload_material(request_id: str, file_path: str) -> str:
+    """上传素材：文件复制到 workspace/assets/，请求 → resolved。"""
+    try:
+        from src.services.materialize import upload_material
+        return _ok(**upload_material(_store(), request_id, file_path))
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
 def propose_outline(target_sec: int = 300) -> str:
     """大纲提案（3 版，Creation Proposal，会话态不落盘）。"""
     try:
@@ -174,6 +205,16 @@ def plan_scene(step_id: str = "n_001") -> str:
     try:
         from src.services.scene_plan import plan_scene
         return _ok(**plan_scene(_store(), llm=_llm(), step_id=step_id))
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def approve_step(step_id: str) -> str:
+    """【User Decision】step 状态转移 draft → approved（当前指针写，不产生新版本）。"""
+    try:
+        from src.services.script import approve_step
+        return _ok(**approve_step(_store(), step_id))
     except Exception as e:
         return _err(e)
 

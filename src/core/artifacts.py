@@ -13,6 +13,9 @@ from pathlib import Path
 
 VERSION_FILE = re.compile(r"^(?P<artifact>.+)_v(?P<version>\d+)\.json$")
 
+# 根目录中的非资产文件（运行时实体状态 / 派生缓存），不计入资产集合
+_NON_ARTIFACT_FILES = {".stale_cache.json", "material_requests.json"}
+
 
 class ArtifactStore:
     def __init__(self, workspace_dir: str):
@@ -58,11 +61,38 @@ class ArtifactStore:
         cur = self.read(artifact_id)
         return cur["version"] if cur else 0
 
-    def approve(self, artifact_id: str) -> int:
+    def approve(self, artifact_id: str, content: dict | None = None) -> int:
+        """状态转移 draft → approved（当前指针写，不产生新版本文件）。
+
+        对齐 Runtime-State 4.1：draft → approved 版本不变——status 转移不是
+        内容创作变化；bump 版本会使下游 generated_from 边版本差 → 假失效
+        （scene 被无谓标记 stale 重生成）。versions/ 保持不可变。
+        content 可选：嵌套状态写回（如 step.status 存在 script content 内）。
+        """
         cur = self.read(artifact_id)
         if not cur:
             return 0
-        return self.write(artifact_id, cur["content"], cur["generated_from"], status="approved")
+        cur["status"] = "approved"
+        if content is not None:
+            cur["content"] = content
+        cur["updated_at"] = round(time.time(), 2)
+        (self.root / f"{artifact_id}.json").write_text(
+            json.dumps(cur, ensure_ascii=False, indent=2), encoding="utf-8")
+        return cur["version"]
+
+    def update_content(self, artifact_id: str, content: dict) -> int:
+        """当前指针内容写（嵌套状态写回，如 step.status）：不产生新版本。
+
+        与 approve 的区别：不动资产级 status（步骤级状态转移不改资产状态）。
+        """
+        cur = self.read(artifact_id)
+        if not cur:
+            return 0
+        cur["content"] = content
+        cur["updated_at"] = round(time.time(), 2)
+        (self.root / f"{artifact_id}.json").write_text(
+            json.dumps(cur, ensure_ascii=False, indent=2), encoding="utf-8")
+        return cur["version"]
 
     # ── 命名约定解析 ───────────────────────────────────────
 
@@ -103,7 +133,7 @@ class ArtifactStore:
 
     def all_artifacts(self) -> list[str]:
         return sorted(p.stem for p in self.root.glob("*.json")
-                      if p.name != ".stale_cache.json")
+                      if p.name not in _NON_ARTIFACT_FILES)
 
     # ── Regeneration Planner（按 stale 顺序只重生成受影响资产）──
 

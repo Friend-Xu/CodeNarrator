@@ -20,8 +20,8 @@
 
 | # | 发现 | 处置 |
 |---|------|------|
-| G-01 | MaterialRequest（5.2）spec 完备但零消费端：GUI 卡片静态、asset_requirements 投影未渲染、resolve_material 未暴露 | P1 素材三动作（契约已冻结，见 F） |
-| G-02 | step approve 无工具：StepCard 的 [Approve] 是本地事件；ArtifactStore.approve 存在但未暴露 | 随 P1 接线（新增 approve_step 工具 + GUI 接线） |
+| G-01 | MaterialRequest（5.2）spec 完备但零消费端：GUI 卡片静态、asset_requirements 投影未渲染、resolve_material 未暴露 | ✅ 已处置（P1：三动作落盘 + /api/upload + GUI 消费投影） |
+| G-02 | step approve 无工具：StepCard 的 [Approve] 是本地事件；ArtifactStore.approve 存在但未暴露 | ✅ 已处置（P1：approve_step 工具 + GUI 接线；步骤级状态转移不 bump 版本） |
 | G-03 | Session Snapshot（5.4）spec-only：当前会话态 = 内存 dict（_pending/_candidates）；session/snapshot.json 无实现，服务器重启丢失 | M1 接受（会话级语义本就不落盘）；完整恢复体验 M2（C-009 已标注） |
 | G-04 | QualitySnapshot（5.5）spec-only，代码零实现 | Implementation Deferred → M2（见 G 节） |
 | G-05 | GUI Overview 的 ProposalCard（大纲）为静态 demo，未消费真实 propose_outline 结果 | P3 outline 批准流（Creation/Revision 共享 UI 再评估） |
@@ -195,9 +195,9 @@ M2+：出现 多候选比较 / A/B 选择 / 候选池 / 自动排序 时升级�
 
 ### RC 前收尾清单（非核心闭环缺口，按序）
 
-1. P1 素材三动作（resolve_material 暴露 + GUI 消费 F 节契约 + approve_step 接线，G-01/G-02）
-2. P2 新建项目（Application Shell 入口：name/template/workspace path → workspace 骨架）
-3. P3 Outline 批准流（Creation/Revision Proposal 共享 UI 评估，G-05）
+1. ✅ P1 素材三动作（resolve_material_request 暴露 + GUI 消费 F 节契约 + approve_step 接线，G-01/G-02）— 已完成（2026-08-03，见 Implementation-Alignment C-016/C-017）
+2. ⏳ P2 新建项目（Application Shell 入口：name/template/workspace path → workspace 骨架）
+3. ⏳ P3 Outline 批准流（Creation/Revision Proposal 共享 UI 评估，G-05）
 
 ### 延期项（标注，不进 RC 判定）
 

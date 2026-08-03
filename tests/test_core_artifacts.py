@@ -62,11 +62,15 @@ def test_stale_view_index_cache(tmp_path):
 
 def test_approve_keeps_generated_from(tmp_path):
     store = _mk(tmp_path)
+    store.write("material", {"title": "m"})
     store.write("script", {"steps": []}, generated_from=[{"artifact": "material", "version": 1}])
-    store.approve("script")
+    v = store.approve("script")
+    assert v == 1  # 版本不变（Runtime-State 4.1：draft → approved 版本不变）
     cur = store.read("script")
     assert cur["status"] == "approved"
     assert cur["generated_from"] == [{"artifact": "material", "version": 1}]
+    assert store.read_version("script", 2) is None  # 不产生新版本文件
+    assert store.stale_view() == []  # 无假失效
 
 
 def test_read_version_history(tmp_path):
@@ -76,3 +80,11 @@ def test_read_version_history(tmp_path):
     v1 = store.read_version("script", 1)
     assert v1["content"]["steps"] == ["a"]
     assert store.read_version("script", 3) is None
+
+
+def test_runtime_files_not_artifacts(tmp_path):
+    """material_requests.json（运行时实体状态）不计入资产集合。"""
+    store = _mk(tmp_path)
+    store.write("script", {"steps": []})
+    (store.root / "material_requests.json").write_text("[]", encoding="utf-8")
+    assert store.all_artifacts() == ["script"]
