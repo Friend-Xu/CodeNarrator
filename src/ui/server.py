@@ -84,6 +84,7 @@ def _projection() -> dict:
     from src.services.materialize import asset_requirements, material_requests
     from src.services.proposal import ProposalService
     from src.services.audio import audio_segments
+    from src.services.subtitle import subtitle_segments
     return {
         "assets": assets,
         "steps": steps,
@@ -92,6 +93,7 @@ def _projection() -> dict:
         "material_requests": material_requests(store),
         "pending_proposals": ProposalService(str(store.root)).get_pending(),
         "audio_segments": audio_segments(store),
+        "subtitle_segments": subtitle_segments(store),
         "stale_view": store.stale_view(),
         "events": _events[-20:],
     }
@@ -145,14 +147,16 @@ async def upload_material(request_id: str = Form(...), file: UploadFile = File(.
 
 @app.get("/api/media/{path:path}")
 def media(path: str):
-    """媒体文件服务（audio 播放）：path 相对 workspace 根，限 audio/ 内，防路径穿越。"""
+    """媒体文件服务（audio 播放 / subtitle SRT 查看）：path 相对 workspace 根，
+    限 audio|subtitle/ 内，防路径穿越。"""
     from pathlib import Path as _P
     root = _P(_store().root)
     p = (root / path).resolve()
-    if not path.startswith("audio/") or not str(p).startswith(str(root.resolve())) \
+    if not path.startswith(("audio/", "subtitle/")) or not str(p).startswith(str(root.resolve())) \
             or not p.exists():
         return JSONResponse({"error": "media not found"}, status_code=404)
-    return FileResponse(p, media_type="audio/mpeg")
+    media_type = "text/plain; charset=utf-8" if path.endswith(".srt") else "audio/mpeg"
+    return FileResponse(p, media_type=media_type)
 
 
 @app.get("/api/events")

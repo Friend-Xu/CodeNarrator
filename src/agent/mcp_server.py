@@ -312,6 +312,20 @@ def generate_audio(step_id: str = "n_001") -> str:
 
 
 @mcp.tool()
+def generate_subtitle(step_id: str = "n_001") -> str:
+    """【生产】audio 资产 → subtitle 资产（SentenceBoundary 唯一时间源，M2 Commit 4）。
+
+    C-026：subtitle generated_from audio——TTS 边界是时间源，不是 script narration；
+    纯格式转换（编号 + SRT 时间），无 LLM / 断句 / 重切。
+    """
+    try:
+        from src.services.subtitle import generate_subtitle
+        return _ok(**generate_subtitle(_store(), step_id))
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
 def render_preview(step_id: str = "n_001") -> str:
     """Scene IR → HTML 预览（写入 preview 资产，依赖边带版本）。"""
     try:

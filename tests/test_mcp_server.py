@@ -16,7 +16,7 @@ EXPECTED_TOOLS = {
     "plan_scene", "render_preview", "propose_finalize", "apply_finalize",
     "list_material_requests", "resolve_material_request", "upload_material",
     "approve_step", "create_project", "open_project", "list_projects",
-    "generate_audio",
+    "generate_audio", "generate_subtitle",
 }
 
 
@@ -236,6 +236,36 @@ def test_generate_audio_via_tool(tmp_path, monkeypatch):
     assert doc["generated_from"] == [{"artifact": "script", "version": 1}]
     sc = srv._store().read("script")
     assert sc["content"]["chapters"][0]["steps"][0]["audio"] == {"artifact_id": "audio_n_001"}
+
+
+def test_generate_subtitle_via_tool(tmp_path, monkeypatch):
+    """M2 Commit 4：generate_subtitle 工具 → subtitle 资产（generated_from audio）。"""
+    monkeypatch.setattr(srv, "_workspace_dir", str(tmp_path / "ws"))
+    monkeypatch.setattr(srv, "_llm", lambda: None)
+    monkeypatch.setattr(srv, "_tts", lambda: _mk_mock_tts())
+    src = tmp_path / "a.md"
+    src.write_text("# 主题\n\n正文内容。", encoding="utf-8")
+    srv.collect_material(str(src))
+    srv.propose_outline(target_sec=90)
+    srv.select_outline(0)
+    srv.write_script()
+    srv.generate_audio("n_001")
+
+    r = json.loads(srv.generate_subtitle("n_001"))
+    assert r["ok"] and r["artifact_id"] == "subtitle_n_001" and r["version"] == 1
+    doc = srv._store().read("subtitle_n_001")
+    assert doc["generated_from"] == [{"artifact": "audio_n_001", "version": 1}]  # C-026
+    actual = srv._store().read("audio_n_001")["content"]["actual_duration"]
+    assert max(s["end"] for s in doc["content"]["segments"]) <= actual  # S-003
+
+    r = json.loads(srv.generate_subtitle("n_001"))  # audio 未变 → 重生成 v2
+    assert r["ok"] and r["version"] == 2
+
+
+def test_generate_subtitle_without_audio_via_tool(tmp_path, monkeypatch):
+    monkeypatch.setattr(srv, "_workspace_dir", str(tmp_path / "ws"))
+    r = json.loads(srv.generate_subtitle("n_001"))
+    assert not r["ok"] and "audio 不存在" in r["error"]
 
 
 def _mk_mock_tts():

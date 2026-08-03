@@ -25,6 +25,41 @@ def test_state_projection_empty(client):
     assert r.status_code == 200
     data = r.json()
     assert data["assets"] == [] and data["steps"] == [] and data["events"] == []
+    assert data["subtitle_segments"] == []  # M2 Commit 4 projection 存在
+
+
+def test_media_serves_srt_for_subtitle(client, tmp_path, monkeypatch):
+    """/api/media 允许 subtitle/ 前缀（text/plain）——View SRT 通道。"""
+    monkeypatch.setattr(tools, "_tts", lambda: _mk_mock_tts())
+    src = tmp_path / "a.md"
+    src.write_text("# 主题\n\n正文。", encoding="utf-8")
+    client.post("/api/tools/collect_material", json={"source_path": str(src)})
+    client.post("/api/tools/propose_outline", json={"target_sec": 90})
+    client.post("/api/tools/select_outline", json={"version_index": 0})
+    client.post("/api/tools/write_script", json={})
+    client.post("/api/tools/generate_audio", json={"step_id": "n_001"})
+    client.post("/api/tools/generate_subtitle", json={"step_id": "n_001"})
+
+    state = client.get("/api/state").json()
+    sub = state["subtitle_segments"][0]
+    assert sub["artifact_id"] == "subtitle_n_001" and sub["segment_count"] >= 1
+
+    r = client.get(f"/api/media/{sub['path']}")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/plain")
+    assert "--> " in r.text  # SRT 时间行
+
+
+def test_media_rejects_non_media_prefix(client, tmp_path):
+    src = tmp_path / "a.md"
+    src.write_text("# 主题\n\n正文。", encoding="utf-8")
+    client.post("/api/tools/collect_material", json={"source_path": str(src)})
+    r = client.get("/api/media/material_requests.json")
+    assert r.status_code == 404
+
+
+def _mk_mock_tts():
+    from src.services.audio import MockTTS
+    return MockTTS()
 
 
 def test_tool_call_updates_projection(client, tmp_path):

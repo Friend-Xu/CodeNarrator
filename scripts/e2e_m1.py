@@ -149,7 +149,19 @@ def main() -> int:
     print(f"[指标4] Revision Cost：只更新 {sorted(changed)}，其他资产版本不变")
     assert changed == {"script", "scene", "preview"}, f"期望 script/scene/preview，实际 {changed}"
 
-    print("\n✅ M1 端到端验收通过：一篇文章 → 脚本 + 每步预览 + 三指标 + Revision Cost")
+    # 6. Media 链：audio → subtitle（M2 Commit 3/4：Storyboard → Media → Subtitle）
+    r = j(tools.generate_audio, target)
+    assert r["ok"] and r["artifact_id"] == f"audio_{target}"
+    r = j(tools.generate_subtitle, target)
+    assert r["ok"] and r["artifact_id"] == f"subtitle_{target}"
+    sub = tools._store().read(f"subtitle_{target}")
+    assert sub["generated_from"] == [{"artifact": f"audio_{target}", "version": 1}]  # C-026
+    actual = tools._store().read(f"audio_{target}")["content"]["actual_duration"]
+    last_end = max(s["end"] for s in sub["content"]["segments"])
+    assert last_end <= actual  # S-003：字幕时间来自 TTS 边界，非 storyboard
+    print(f"[6] Media 链：audio v1 → subtitle v1（{r['segment_count']} 段，end {last_end}s ≤ actual {actual}s）")
+
+    print("\n✅ M1 端到端验收通过：一篇文章 → 脚本 + 每步预览 + 三指标 + Revision Cost + Media 链")
     return 0
 
 
