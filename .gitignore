@@ -29,3 +29,6 @@ workspace/
 # GUI build artifacts
 GUI/node_modules/
 GUI/dist/
+
+# Script workspace runtime
+script_workspace/

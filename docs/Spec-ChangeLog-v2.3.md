@@ -25,6 +25,8 @@
 | A-015 | M4-03 Audio Runtime Contract（narration → voice identity → audio artifact → Render Manifest 消费；可审计/可恢复/可替换） | 规则修订 | 模块管线（audio_runtime / creative_preset / render_manifest / script_pipeline） | ✅ 已登记（M4-03 冻结 2026-08-05；实现中） |
 | A-016 | M4-04 Temporal Composition Contract（Timeline IR v0.1：时间事实层，非 Timeline Editor） | 规则修订 | 模块管线（audio_runtime / timeline_assembly / render_manifest / script_pipeline） | ✅ 已登记（M4-04 冻结 2026-08-05；实现中） |
 | A-017 | M4-05 Render Execution Contract（Timeline IR → Render Job → Renderer Adapter → Render Artifact） | 规则修订 | 模块管线（render_execution / render_job / script_pipeline） | ✅ 已登记（M4-05 冻结 2026-08-05；实现中） |
+| A-018 | M4-06A Final Composition Contract（Chapter Render Artifact → Final Composition → Final Media Artifact） | 规则修订 | 模块管线（final_composition / final_manifest / render_execution / script_pipeline） | ✅ 已冻结（M4-06A PASS 2026-08-05 → M4 Freeze Candidate；实现完成） |
+| A-019 | M4-06B Final Artifact GUI Projection（GUI 不创造事实，只投影 final_artifact 元数据） | 规则修订 | UI（script_api / server / App.tsx）/ script_pipeline | ✅ 已冻结（M4-06B PASS 2026-08-05；实现完成） |
 
 ## 二、审计发现（三文档一致性审计，2026-08-03）
 
@@ -941,8 +943,9 @@
      audio 项时长写假媒体字节）/ ffmpeg（真实——ffmpeg 6.0 环境已
      确认：color 底 + 章节音频 → mp4，shutil.which 探测）。provider
      只改 render artifact——不触碰 script/scene/audio/timeline
-     （验收 2）。注: HtmlRenderer provider 化随 M4-06（M4-01 HTML
-     chapter renderer 保持 preview 路径，不重复 provider 化）。
+     （验收 2）。注: HtmlRenderer provider 化不做（renderer 内部实现，
+     非 M4 主线——用户裁决 2026-08-05，C-046；M4-01 HTML chapter
+     renderer 保持 preview 路径）。
   ③ Render Artifact 注册 ArtifactStore（artifact "render_execution"）
      ——content = {render_job_version, timeline_ref, renderer, output,
      chapters[{chapter_id, artifact, duration, status}]}；
@@ -971,6 +974,106 @@
   3. ch3 渲染失败 → resume 只重试 ch3（ch1/2 skip，不重新渲染）
 类型: 边界冻结（M4） | 涉及: 模块管线（render_execution / render_job /
       script_pipeline / main） | 状态: ✅ 已冻结（用户裁决 2026-08-05）
+```
+
+**C-046 M4-06A Final Composition Contract（用户裁决 2026-08-05）**
+
+```
+动机: M4-01~05 具备"可渲染能力"，但缺"最终作品生成语义"——用户拿到的
+      是 per-chapter render artifact，不是 final media。M4 闭环的
+      最后一公里 = Final Composition Layer（不是简单 ffmpeg concat：
+      语义上把 chapter render artifact 按 Timeline 语义合成为最终
+      作品对象）。
+方向: Render Execution → Chapter Render Artifact → Final Composition →
+      Final Media Artifact（ArtifactStore 注册）。
+核心边界:
+  ① Final Composition 不拥有内容决策——只消费 Timeline（顺序/时长语义）
+     + Render Artifact（章节产物）；禁止改 scene/audio/subtitle/
+     visual direction。四句 invariant 延续（Observation does not
+     mutate / Analysis does not decide / Generation does not
+     approve / Execution does not own intent）。C-027 延续：
+     composition = timing/文件生成类执行，不进 Proposal。
+  ② FinalManifest v1.0——final_manifest_version "1.0" + timeline_ref
+     {artifact:"timeline", version} + chapters[{chapter_id,
+     render_ref}] + composition{method:"concat", transition:"none"}。
+     章节顺序 = timeline audio track 顺序（不是用户任意序——"按
+     Timeline 语义合成"）。composition 记录 policy（v0.1 仅
+     concat/none；转场渲染不在 M4 主线，属 M5 Timeline 时代）。
+  ③ CompositionProvider 抽象（同 AudioProvider/RendererProvider 模式）
+     ——compose(final_manifest, workspace_dir, output_path) →
+     {"artifact"}；v0.1 provider 集: mock（确定性——记录章节序 +
+     timeline 版本写假媒体字节）/ ffmpeg_concat（真实 concat demuxer
+     + -c copy；章节同参 h264/aac，shutil.which 探测）。
+  ④ Final Artifact 注册 ArtifactStore（"final_artifact"）——content =
+     FinalManifest 快照 + output{artifact, format} + duration（章节
+     duration 和，确定性）；generated_from = [{timeline, vN},
+     {render_execution, vN}] → 任一变化 → final 单跳 stale。
+     可追溯句: timeline v2 + chapter render artifacts = final media。
+  ⑤ checkpoint composition 单阶段 done——章节渲染失败只重试章节
+     （render_execution resume 语义不变，不重新生成已渲染章节）。
+Gate:
+  - 无 timeline / 无 render_execution → reject
+  - 任一章节 render 产物文件缺失 → reject（不生成半成品 final）
+范围: ① FinalManifest schema ② CompositionProvider（mock/ffmpeg_concat）
+      ③ 执行 runtime（gate + 顺序推导 + final_manifest.json 落盘 +
+      注册 + reconcile）④ CLI script compose ⑤ smoke_m4_06（真实
+      concat）
+不做: 转场渲染 / 字幕烧录 / 修改任何上游内容 / HTML provider 化
+      （M4-01 HTML chapter renderer 保持 preview 路径）/ GUI /
+      单章重渲染（render 层职责）/ 时长探测（duration = 章节和，确定性）
+验收:
+  1. 章节 render 产物缺失 → compose reject；全 done → final 生成
+  2. Final Artifact 注册（timeline + render_execution 版本边 →
+     单跳 stale；可追溯句成立）
+  3. provider swap（mock ↔ ffmpeg_concat）→ final 产物不同，上游不变
+  4. Composition 不修改任何上游（script/scene/audio/timeline/render
+     产物字节不变）
+类型: 边界冻结（M4） | 涉及: 模块管线（final_composition / final_manifest /
+      render_execution / script_pipeline / main） | 状态: ✅ 已冻结
+      （用户裁决 2026-08-05）
+```
+
+**C-047 M4-06B Final Artifact GUI Projection（用户裁决 2026-08-05）**
+
+```
+动机: M4-06A 后最终作品对象（final_artifact）已存在——GUI 缺"作品
+      投影"。定名 Final Artifact Visualization & User Workflow
+      Completion：GUI 不创造事实，只投影事实。
+核心边界:
+  ① GUI 不产生事实——Final Output 卡只展示 final_artifact 元数据
+     （timeline_ref / output / duration / composition / updated_at），
+     禁止重新读取 timeline/render/audio 自己拼事实、禁止重新计算
+     duration（验收 B）。
+  ② 动作只经薄壳——POST /api/script/compose 调用服务端
+     ScriptWorkspace.run_final_composition（GUI 不复制 runtime）；
+     SSE 事件 CompositionStarted / CompositionCompleted（C-017
+     事件词表扩展）。compose 是执行（C-027/C-046 排除项：timing/
+     文件生成），无 Proposal、无 confirmed 要求（验收 C 前半）。
+  ③ 状态链闭合——生产链投影（audio → timeline → render → final），
+     done/stale 来自 Artifact 存在性 + 版本边纯计算（只读派生）；
+     不是流程图；Pending Card 保持"下一件需要处理"（缺失环节驱动，
+     M4-01 UI 原则）。
+  ④ 权限保持——最终导出仍走 M1 propose_finalize → human confirm →
+     apply；final_artifact 存在不绕过 M3（验收 C 后半）。
+  ⑤ Final Output Card——Ready（video 产物 + duration + timeline vN +
+     generated）或 Pending（下一件需要处理：生成最终视频）；
+     [Preview]（/api/media 服务 renders/final 产物，mp4 可预览）/
+     [Open Folder]（本地桌面动作）/ [Regenerate]（POST /compose）。
+范围: ① script_api 投影扩展（production chain + final_artifact 直读）
+      ② POST /compose + SSE 事件（events 总线抽取 src/ui/events.py）
+      ③ /api/media 扩展 renders/final ④ Final Output Card + 生产链
+      UI（剧本工作台）⑤ 验收 A/B/C 测试
+不做: 渲染链路 GUI 触发（audio/timeline/render 仍 CLI——本次只闭合
+      final 卡与状态链）/ 视频编辑 / 转场 / 导出流程改造 /
+      mock 产物预览（仅 mp4 可 Preview）
+验收:
+  A. GUI compose 只改变 final_artifact——timeline/scene/audio 版本不变
+  B. 投影直读 final_artifact 元数据——timeline 内容变化后 duration
+     不重新计算（来自 artifact 快照）
+  C. 权限保持——compose 无 ProposalCreated 事件（执行非决策）；
+     导出仍 propose_finalize → human confirm → apply
+类型: 边界冻结（M4） | 涉及: UI（script_api / server / App.tsx）/
+      script_pipeline | 状态: ✅ 已冻结（用户裁决 2026-08-05）
 ```
 
 ## 三、销账规则
