@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from src.agent import mcp_server as tools
 from src.core.artifacts import ArtifactStore
+from src.ui.events import _events, _subscribers, emit
 from src.ui.script_api import router as script_router
 
 app = FastAPI(title="CodeNarrator Creator Workspace")
@@ -34,27 +35,9 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"],
 # A-012 剧本工作台（Script Domain 控制台：preset 卡 / Intent Diff / 状态投影）
 app.include_router(script_router)
 
-_events: list[dict] = []
-_subscribers: list[asyncio.Queue] = []
-_EVENT_TYPES = ("GenerationStarted", "ProposalCreated", "MaterialRequested",
-                "ValidationCompleted", "VersionCreated", "SessionResumed",
-                "ErrorOccurred")
-
 # 后台知识提取：素材收集立即返回，LLM 提取不阻塞 GUI（②知识卡显示"提取中"）
 _extraction_tasks: dict[str, asyncio.Task] = {}  # material_id -> task（内存态，重启丢失）
 _extraction_lock = asyncio.Lock()  # 串行化知识合并写入（并发收集时按序合并）
-
-
-def emit(event_type: str, payload: dict) -> None:
-    if event_type not in _EVENT_TYPES:
-        event_type = "ErrorOccurred" if "error" in payload else "GenerationStarted"
-    event = {"type": event_type, "payload": payload}
-    _events.append(event)
-    for q in list(_subscribers):
-        try:
-            q.put_nowait(event)
-        except asyncio.QueueFull:
-            pass
 
 
 def _store() -> ArtifactStore:
@@ -295,15 +278,27 @@ def _spawn_extraction(material_id: str, title: str | None = None,
 
 @app.get("/api/media/{path:path}")
 def media(path: str):
-    """媒体文件服务（audio 播放 / subtitle SRT 查看）：path 相对 workspace 根，
-    限 audio|subtitle/ 内，防路径穿越。"""
+    """媒体文件服务（audio 播放 / subtitle SRT / renders/final 最终产物预览）：
+    path 相对 workspace 根，限 audio|subtitle|renders/final 内，防路径穿越。
+    renders/final 属于剧本工作区（M4 管线产物），其余属 M1 会话工作区。"""
     from pathlib import Path as _P
-    root = _P(_store().root)
+    if path.startswith("renders/final/"):
+        from src.ui.script_api import DEFAULT_WS_DIR
+        root = _P(DEFAULT_WS_DIR)
+    else:
+        root = _P(_store().root)
     p = (root / path).resolve()
-    if not path.startswith(("audio/", "subtitle/")) or not str(p).startswith(str(root.resolve())) \
-            or not p.exists():
+    if not path.startswith(("audio/", "subtitle/", "renders/final/")) \
+            or not str(p).startswith(str(root.resolve())) or not p.exists():
         return JSONResponse({"error": "media not found"}, status_code=404)
-    media_type = "text/plain; charset=utf-8" if path.endswith(".srt") else "audio/mpeg"
+    if path.endswith(".srt"):
+        media_type = "text/plain; charset=utf-8"
+    elif path.endswith(".mp4"):
+        media_type = "video/mp4"
+    elif path.endswith(".mp3"):
+        media_type = "audio/mpeg"
+    else:
+        media_type = "text/plain; charset=utf-8"
     return FileResponse(p, media_type=media_type)
 
 

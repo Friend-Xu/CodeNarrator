@@ -108,3 +108,166 @@ def test_resume_after_create(client):
     r = client.post("/api/script/workspace/resume")
     assert r.status_code == 200
     assert r.json()["checkpoint"]["stages"]["plan_axes"] == "done"
+
+
+# ── M4-06B（C-047）：Final Artifact GUI Projection ────────────────────
+
+def _build_production_chain(client, tmp_path):
+    """create → scenes accept → audio → timeline → render（确定性，无 LLM）。"""
+    client.post("/api/script/workspace",
+                files={"file": ("perm.md", "# 权限模式\n\n六种模式。", "text/markdown")},
+                data={"preset": "technical_explainer"})
+    from pathlib import Path
+    ws = Path(tmp_path / "script_ws")
+    from src.core.artifacts import ArtifactStore
+    from src.models.creative_preset import CreativePreset
+    from src.modules.audio_runtime import MockProvider, run_audio
+    from src.modules.render_execution import MockRenderer, run_render_execution
+    from src.modules.timeline_assembly import assemble_timeline
+    from src.services.proposal import ProposalService
+    from src.services.scene_handoff import propose_scene_from_plan
+    from src.services.scene_plan import apply_scene
+    from src.utils.file_io import read_json
+    preset = CreativePreset.model_validate(
+        read_json(str(ws / "config" / "preset.json")))
+    store = ArtifactStore(str(ws))
+    plan = read_json(str(ws / "scenes" / "scene_plan.json"))
+    for ch in plan["chapters"]:
+        for s in ch["steps"]:
+            r = propose_scene_from_plan(store, s["step_id"], preset=preset)
+            svc = ProposalService(str(store.root))
+            svc.create({"proposal_id": r["proposal_id"], "type": "creation",
+                        "target": {"artifact_id": "scene", "step_id": s["step_id"]},
+                        "change_summary": "handoff", "impact_set": [],
+                        "payload": r["payload"],
+                        "decision_origin": "system_default"})
+            apply_scene(store, r["payload"]["scene"], r["proposal_id"])
+            svc.transition(r["proposal_id"], "accepted")
+    run_audio(str(ws), provider=MockProvider(), preset=preset)
+    assemble_timeline(str(ws))
+    run_render_execution(str(ws), provider=MockRenderer())
+    return ws, store
+
+
+def test_production_chain_projection_states(client, tmp_path):
+    """生产链投影：audio/timeline/render 存在性 + final 缺失（只读派生）。"""
+    _build_production_chain(client, tmp_path)
+    p = client.get("/api/script/workspace").json()
+    prod = p["production"]
+    assert prod["audio"]["done"] is True and prod["audio"]["version"] == 1
+    assert prod["timeline"]["done"] is True and prod["timeline"]["stale"] is False
+    assert prod["render"]["done"] is True
+    assert prod["final"]["done"] is False and prod["final"]["content"] is None
+
+
+def test_compose_gui_execution_only(client, tmp_path):
+    """验收 A + C 前半：compose 只改变 final_artifact，上游版本全不变；
+    事件为执行类（CompositionStarted/Completed），无 ProposalCreated。"""
+    ws, store = _build_production_chain(client, tmp_path)
+    before = {aid: store.current_version(aid)
+              for aid in ("scene_ch_01_s01", "audio_manifest", "timeline",
+                          "render_execution")}
+    r = client.post("/api/script/compose")
+    assert r.status_code == 200
+    prod = r.json()["production"]
+    assert prod["final"]["done"] is True
+    assert prod["final"]["content"]["duration"] > 0
+    assert prod["final"]["content"]["timeline_ref"] == {"artifact": "timeline",
+                                                        "version": 1}
+    for aid, v in before.items():
+        assert store.current_version(aid) == v, aid  # 上游版本不变
+    assert (ws / "renders" / "final" / "video.mock").exists()
+    types = [e["type"] for e in server._events]
+    assert "CompositionStarted" in types and "CompositionCompleted" in types
+    assert "ProposalCreated" not in types  # 执行非决策（验收 C）
+
+
+def test_compose_projection_direct_metadata(client, tmp_path):
+    """验收 B：投影直读 final_artifact 元数据——timeline 内容变化后
+    duration 不重新计算（来自 artifact 快照，GUI 不拼事实）。"""
+    from src.core.artifacts import ArtifactStore
+    from src.models.creative_preset import CreativePreset
+    from src.modules.audio_runtime import MockProvider, run_audio
+    from src.modules.timeline_assembly import assemble_timeline
+    from src.utils.file_io import read_json
+    ws, store = _build_production_chain(client, tmp_path)
+    client.post("/api/script/compose")
+    p1 = client.get("/api/script/workspace").json()
+    d1 = p1["production"]["final"]["content"]["duration"]
+    # 投影内容 == artifact 快照（直读，非重算）
+    assert p1["production"]["final"]["content"] == store.read("final_artifact")["content"]
+    # 改 timeline 内容（脚本变长 → audio 重生成 → timeline v2）
+    script = read_json(str(ws / "planning" / "script.json"))
+    script["sections"][0]["narration"][0]["text"] = "六种模式控制访问范围非常明确。"
+    from pathlib import Path
+    (ws / "planning" / "script.json").write_text(
+        json.dumps(script, ensure_ascii=False), encoding="utf-8")
+    for ch in ("ch_01", "ch_02"):
+        (ws / "audio" / "artifacts" / f"chapter_{ch}.mp3").unlink(missing_ok=True)
+    preset = CreativePreset.model_validate(
+        read_json(str(ws / "config" / "preset.json")))
+    run_audio(str(ws), provider=MockProvider(), preset=preset)
+    assemble_timeline(str(ws))
+    assert store.current_version("timeline") == 2
+    assert store.is_stale("final_artifact") is True
+    p2 = client.get("/api/script/workspace").json()
+    assert p2["production"]["final"]["content"]["duration"] == d1  # 不重算
+    assert p2["production"]["timeline"]["stale"] is False  # timeline 自身已刷新
+    assert p2["production"]["final"]["stale"] is True  # final 需重做
+
+
+def test_compose_rejects_missing_render(client, tmp_path):
+    """compose gate：有 timeline 但无 render_execution → 400 + ErrorOccurred。"""
+    from pathlib import Path
+    ws = Path(tmp_path / "script_ws")
+    from src.core.artifacts import ArtifactStore
+    from src.models.creative_preset import CreativePreset
+    from src.modules.audio_runtime import MockProvider, run_audio
+    from src.modules.timeline_assembly import assemble_timeline
+    from src.services.proposal import ProposalService
+    from src.services.scene_handoff import propose_scene_from_plan
+    from src.services.scene_plan import apply_scene
+    from src.utils.file_io import read_json
+    client.post("/api/script/workspace",
+                files={"file": ("perm.md", "# 权限模式\n\n六种模式。", "text/markdown")})
+    preset = CreativePreset.model_validate(
+        read_json(str(ws / "config" / "preset.json")))
+    store = ArtifactStore(str(ws))
+    plan = read_json(str(ws / "scenes" / "scene_plan.json"))
+    for ch in plan["chapters"]:
+        for s in ch["steps"]:
+            r = propose_scene_from_plan(store, s["step_id"], preset=preset)
+            svc = ProposalService(str(store.root))
+            svc.create({"proposal_id": r["proposal_id"], "type": "creation",
+                        "target": {"artifact_id": "scene", "step_id": s["step_id"]},
+                        "change_summary": "h", "impact_set": [],
+                        "payload": r["payload"],
+                        "decision_origin": "system_default"})
+            apply_scene(store, r["payload"]["scene"], r["proposal_id"])
+            svc.transition(r["proposal_id"], "accepted")
+    run_audio(str(ws), provider=MockProvider(), preset=preset)
+    assemble_timeline(str(ws))
+    r = client.post("/api/script/compose")
+    assert r.status_code == 400 and "render_execution" in r.json()["error"]
+    assert any(e["type"] == "ErrorOccurred" for e in server._events)
+
+
+def test_open_folder(client, tmp_path, monkeypatch):
+    """Open Folder：本地桌面动作（Windows os.startfile）。"""
+    _build_production_chain(client, tmp_path)
+    client.post("/api/script/compose")
+    called = []
+    monkeypatch.setattr("os.startfile", lambda p: called.append(p))
+    r = client.post("/api/script/open-folder")
+    assert r.status_code == 200 and r.json()["ok"] is True
+    assert called and called[0].endswith("renders" + "\\final") or "renders" in called[0]
+
+
+def test_media_serves_final_output(client, tmp_path):
+    """/api/media 扩展 renders/final（C-047 ⑤）；路径穿越仍拦截。"""
+    _build_production_chain(client, tmp_path)
+    client.post("/api/script/compose")
+    r = client.get("/api/media/renders/final/video.mock")
+    assert r.status_code == 200 and len(r.content) > 0
+    r2 = client.get("/api/media/../planning/script.json")
+    assert r2.status_code == 404

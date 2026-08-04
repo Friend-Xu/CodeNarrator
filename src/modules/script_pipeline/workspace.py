@@ -196,6 +196,20 @@ class ScriptWorkspace:
         from src.modules.render_execution.runtime import run_render_execution
         return run_render_execution(str(self.dir), provider=provider)
 
+    def run_final_composition(self, provider=None) -> dict:
+        """M4-06A Final Composition（A-018/C-046）：chapter render artifacts
+        → final media artifact。
+
+        按 Timeline 语义合成（章节序 = timeline 顺序，非用户任意序）；
+        不拥有内容决策（只消费 timeline + render artifact，验收 4）；
+        final_artifact 注册（timeline + render_execution 版本边 →
+        单跳 stale）；checkpoint composition 单阶段。
+        """
+        if not self.checkpoint_path.exists():
+            raise ValueError("无 checkpoint——先用 create 创建工作区")
+        from src.modules.final_composition.runtime import run_final_composition
+        return run_final_composition(str(self.dir), provider=provider)
+
     def change_preset(self, preset_ref: str | CreativePreset | None) -> WorkspaceRunResult:
         """换预设 = 新意图（A-012）：重新解析 → 重写意图事实 → 重置
         plan_axes/compile checkpoint → 全链重跑。normalize 保留（源不变）。"""

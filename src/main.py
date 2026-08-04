@@ -29,7 +29,7 @@ def verify(live):
 
 @cli.group()
 def script():
-    """剧本工作区（A-011）：create / resume / render / audio / timeline / render-execute。"""
+    """剧本工作区（A-011）：create / resume / render / audio / timeline / render-execute / compose。"""
 
 
 @script.command("create")
@@ -169,6 +169,32 @@ def script_render_execute(workspace, provider):
         print(f"  skipped（已渲染）: {result['skipped']}")
     if result["failed"]:
         print(f"⚠ failed（resume 重试）: {result['failed']}")
+
+
+@script.command("compose")
+@click.option("--workspace", required=True, help="工作区目录")
+@click.option("--provider", default="mock",
+              help="composition provider（mock 确定性 | ffmpeg_concat 真实拼接）")
+def script_compose(workspace, provider):
+    """M4-06A Final Composition：chapter render artifacts → final media。
+
+    按 Timeline 语义合成（章节序 = timeline 顺序）；不拥有内容决策
+    （只消费 timeline + render artifact）；final_artifact 注册
+    （timeline + render_execution 版本边 → 单跳 stale）。
+    """
+    from src.modules.script_pipeline import ScriptWorkspace
+    try:
+        result = ScriptWorkspace(workspace).run_final_composition(
+            provider=provider)
+    except ValueError as e:
+        raise click.ClickException(str(e))
+    print(f"Final Composition Complete: {workspace}/{result['output']}"
+          f"（provider={provider}, duration={result['duration']}s,"
+          f" status={result['status']}）")
+    print(f"Timeline v{result['timeline_version']} + render_execution "
+          f"v{result['render_execution_version']} → final_artifact")
+    print(f"Chapters: {result['chapters']}")
+    print(f"Manifest: {workspace}/renders/final_manifest.json")
 
 
 def _load_audit(audit: str | None) -> dict | None:

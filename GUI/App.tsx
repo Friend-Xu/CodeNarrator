@@ -7,8 +7,8 @@ import {
 import {
   AddPhotoAlternateRounded, ArrowDropDownRounded, AutoAwesomeRounded,
   CheckCircleRounded, CheckRounded, ChevronRightRounded, CloseRounded,
-  DeleteOutlineRounded, DescriptionRounded, EditNoteRounded, ErrorOutlineRounded, GraphicEqRounded,
-  ImageRounded, InfoRounded, LayersRounded, MenuBookRounded, NotificationsNoneRounded,
+  DeleteOutlineRounded, DescriptionRounded, EditNoteRounded, ErrorOutlineRounded, FolderOpenRounded,
+  GraphicEqRounded, ImageRounded, InfoRounded, LayersRounded, MenuBookRounded, NotificationsNoneRounded,
   PlayArrowRounded, PsychologyRounded, SendRounded, SmartToyRounded,
   SubtitlesRounded, TaskAltRounded, VideoCameraBackRounded, VisibilityRounded,
   WarningAmberRounded,
@@ -44,6 +44,7 @@ const eventLabels: Record<string, string> = {
   GenerationStarted: '生成开始', ProposalCreated: '提案已创建',
   MaterialRequested: '素材请求', ValidationCompleted: '校验完成',
   VersionCreated: '版本已创建', SessionResumed: '会话恢复', ErrorOccurred: '错误',
+  CompositionStarted: '合成开始', CompositionCompleted: '合成完成',
 }
 const decisionActionLabels: Record<string, string> = {
   accepted: '已接受', rejected: '已拒绝', applied: '已应用', skipped: '已跳过',
@@ -154,6 +155,8 @@ const eventIcon: Record<string, ReactNode> = {
   VersionCreated: <CheckCircleRounded />,
   SessionResumed: <TaskAltRounded />,
   ErrorOccurred: <ErrorOutlineRounded />,
+  CompositionStarted: <VideoCameraBackRounded />,
+  CompositionCompleted: <CheckCircleRounded />,
 }
 const impactLabels: Record<string, string> = {
   scene: '画面', audio: '配音', subtitle: '字幕', timeline: '时间线', preview: '预览',
@@ -356,9 +359,21 @@ const SCRIPT_GROUPS: [keyof typeof SCRIPT_LABELS, string][] = [
   ['motion_language', '动效'], ['illustration_style', '图示'],
   ['subtitle_style', '字幕'], ['transition_style', '转场'], ['bgm_direction', 'BGM'],
 ]
+// M4-06B 生产链（C-047 ③）：audio → timeline → render → final（只投影 Artifact 事实）
+const PROD_STAGES: { key: 'audio' | 'timeline' | 'render' | 'final'; label: string; icon: ReactNode }[] = [
+  { key: 'audio', label: '配音', icon: <GraphicEqRounded /> },
+  { key: 'timeline', label: '时间线', icon: <LayersRounded /> },
+  { key: 'render', label: '章节渲染', icon: <VideoCameraBackRounded /> },
+  { key: 'final', label: '出片', icon: <CheckCircleRounded /> },
+]
 const plabel = (field: string, value: string | boolean) => SCRIPT_LABELS[field]?.[String(value)] ?? String(value)
 
 type ScriptPreset = { preset_id: string; preset_version: number; source: string; display: { name: string }; narrative_direction: Record<string, string | boolean>; visual_direction: Record<string, string>; rendering_defaults: Record<string, string> }
+type ProductionStage = {
+  done: boolean; version: number; stale: boolean
+  content?: { timeline_ref?: { artifact: string; version: number }; composition?: { method: string; transition: string }; output?: { artifact: string; format: string }; duration?: number; chapters?: { chapter_id: string; render_ref: string }[] } | null
+  updated_at?: number | null
+}
 type ScriptProj = {
   exists: boolean; workspace_dir: string
   preset: ScriptPreset | null
@@ -367,6 +382,7 @@ type ScriptProj = {
   consistency: { rule: string; node_id: string; message: string }[]
   review: { chapter_id: string; title: string; nodes: { id: string; hook: string; payoff: string; narration_text: string; visual_goal: string; shot_plan: string }[] }[]
   scene_plan: { chapters: { chapter_id: string; theme: string; steps: { step_id: string; title: string; type: string }[] }[] } | null
+  production: { audio: ProductionStage; timeline: ProductionStage; render: ProductionStage; final: ProductionStage }
 }
 
 function ScriptWorkspaceView() {
@@ -380,6 +396,7 @@ function ScriptWorkspaceView() {
   const [changeOpen, setChangeOpen] = useState(false)
   const [candidate, setCandidate] = useState<ScriptPreset | null>(null)
   const [handoffOpen, setHandoffOpen] = useState(false)
+  const [previewOpen, setPreviewOpen] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const load = useCallback(async () => {
@@ -442,6 +459,25 @@ function ScriptWorkspaceView() {
     setBusy(null); load()
   }
 
+  // ── M4-06B（C-047）：GUI 只发动作，runtime 在服务端（薄壳）──
+  const composeFinal = async () => {
+    setBusy('compose')
+    try {
+      const r = await fetch(`${BACKEND}/api/script/compose`, { method: 'POST' })
+      const j = await r.json()
+      if (j.exists) setNotice('最终视频已生成（final_artifact 已注册）')
+      else setNotice(j.error ?? '合成失败')
+    } catch { setNotice('后端不可达：合成失败') }
+    setBusy(null); load()
+  }
+  const openFinalFolder = async () => {
+    try {
+      const r = await fetch(`${BACKEND}/api/script/open-folder`, { method: 'POST' })
+      const j = await r.json()
+      if (!j.ok) setNotice(j.error ?? '打开文件夹失败')
+    } catch { setNotice('后端不可达：打开文件夹失败') }
+  }
+
   // Intent Diff：当前预设 vs 候选预设（字段差投影，非第二事实源）
   const diffRows = (() => {
     if (!proj?.preset || !candidate) return []
@@ -461,7 +497,12 @@ function ScriptWorkspaceView() {
     return rows
   })()
 
-  const stageLabels: Record<string, string> = { normalize: '归一化', plan_axes: '三轴规划', compile_storyboard: '分镜编译' }
+  const stageLabels: Record<string, string> = { normalize: '归一化', plan_axes: '三轴规划', compile_storyboard: '分镜编译', audio_generate: '音频生成', timeline_assembly: '时间线组装', render_execution: '章节渲染', composition: '合成' }
+  const stageState = (st: string | Record<string, string>): 'done' | 'running' => {
+    if (st === 'done') return 'done'
+    if (typeof st === 'object') return Object.values(st).every((v) => v === 'done') ? 'done' : 'running'
+    return 'running'
+  }
   const allDone = proj?.checkpoint && ['normalize', 'plan_axes', 'compile_storyboard'].every((s) => proj.checkpoint?.stages[s] === 'done')
 
   return <Box>
@@ -488,7 +529,7 @@ function ScriptWorkspaceView() {
           </Box>
           <Box sx={{ flexShrink: 0 }}>
             <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>管线状态（runtime/checkpoint.json）</Typography>
-            <Stack direction="row" spacing={.8} sx={{ mt: .6 }}>{Object.entries(proj.checkpoint?.stages ?? {}).map(([s, st]) => <Chip key={s} size="small" icon={st === 'done' ? <CheckRounded sx={{ fontSize: 12 }} /> : <CircularProgress size={11} />} label={`${stageLabels[s] ?? s} · ${st === 'done' ? '完成' : st}`} sx={{ bgcolor: st === 'done' ? '#eaf8f1' : '#fff7e8', color: st === 'done' ? '#16845b' : '#b56b11', fontWeight: 700, fontSize: 10.5 }} />)}</Stack>
+            <Stack direction="row" spacing={.8} sx={{ mt: .6 }}>{Object.entries(proj.checkpoint?.stages ?? {}).map(([s, st]) => <Chip key={s} size="small" icon={stageState(st as string | Record<string, string>) === 'done' ? <CheckRounded sx={{ fontSize: 12 }} /> : <CircularProgress size={11} />} label={`${stageLabels[s] ?? s} · ${stageState(st as string | Record<string, string>) === 'done' ? '完成' : '进行中'}`} sx={{ bgcolor: stageState(st as string | Record<string, string>) === 'done' ? '#eaf8f1' : '#fff7e8', color: stageState(st as string | Record<string, string>) === 'done' ? '#16845b' : '#b56b11', fontWeight: 700, fontSize: 10.5 }} />)}</Stack>
             <Typography sx={{ mt: 1, fontSize: 12.5, fontWeight: 800, color: allDone ? '#16845b' : '#b56b11' }}>{allDone ? '✓ Ready for Scene Generation' : '管线进行中——完成前场景入口不可用'}</Typography>
           </Box>
         </Stack>
@@ -554,6 +595,54 @@ function ScriptWorkspaceView() {
         {proj.scene_plan ? <Stack spacing={.7}>{proj.scene_plan.chapters.map((ch) => <Stack key={ch.chapter_id} direction="row" spacing={1} alignItems="center" flexWrap="wrap"><Chip size="small" label={`${ch.chapter_id} · theme=${ch.theme}`} sx={{ bgcolor: '#eef0ff', color: '#5264c8', fontWeight: 700, fontSize: 10.5 }} /><Typography variant="caption" color="text.secondary">{ch.steps.map((s) => `${s.step_id}(${s.type})`).join(' · ')}</Typography></Stack>)}</Stack>
           : <Typography variant="body2" color="text.secondary">分镜编译完成后此处投影章节与步骤。</Typography>}
       </Paper>
+
+      {/* ⑥ 媒体生产链（M4-06B，C-047：Final Artifact GUI Projection） */}
+      <Paper variant="outlined" sx={{ mt: 2, p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.2 }}>
+          <Box><Typography sx={{ fontWeight: 800 }}>媒体生产链 · Media Production</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>audio → timeline → render → final——状态来自 Artifact 版本边（只读投影，GUI 不重新计算事实）。</Typography></Box>
+        </Stack>
+        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
+          {PROD_STAGES.map((s) => {
+            const st = proj.production[s.key]
+            const tone = st.done
+              ? (st.stale ? { color: '#b56b11', bg: '#fff7e8', ring: '#f7dfac', label: '需重做' } : { color: '#16845b', bg: '#eaf8f1', ring: '#cceedd', label: `已完成 v${st.version}` })
+              : { color: '#9aa1b1', bg: '#f3f5f8', ring: '#e3e7ee', label: '未完成' }
+            return <Chip key={s.key} size="small" icon={s.icon} label={`${s.label} · ${tone.label}`} sx={{ bgcolor: tone.bg, color: tone.color, border: `1px solid ${tone.ring}`, fontWeight: 700, fontSize: 11, '& .MuiChip-icon': { color: 'inherit' } }} />
+          })}
+        </Stack>
+        {(() => {
+          const fin = proj.production.final
+          const out = fin.content?.output
+          const missingFirst = PROD_STAGES.find((s) => !proj.production[s.key].done)
+          const ready = fin.done && !fin.stale && !!out
+          const fmtDur = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+          return <Paper variant="outlined" sx={{ p: 2, borderRadius: 3, borderColor: ready ? '#cceedd' : fin.done ? '#f7dfac' : '#e9ebf2', bgcolor: ready ? '#f6fcf9' : fin.done ? '#fffaf0' : '#fafbfe' }}>
+            <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={1.5}>
+              <Stack direction="row" spacing={1.4} alignItems="center" sx={{ minWidth: 0 }}>
+                <Box sx={{ width: 42, height: 42, borderRadius: 2.2, display: 'grid', placeItems: 'center', bgcolor: ready ? '#eaf8f1' : '#f3f5f8', color: ready ? '#16845b' : '#9aa1b1', flexShrink: 0 }}><PlayArrowRounded /></Box>
+                <Box sx={{ minWidth: 0 }}>
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                    <Typography sx={{ fontWeight: 800 }}>Final Output</Typography>
+                    {ready ? <StatusChip label="Ready" tone="success" /> : fin.done ? <StatusChip label="stale" tone="warning" /> : <StatusChip label="待生成" tone="neutral" />}
+                  </Stack>
+                  {ready ? <>
+                    <Typography variant="body2" sx={{ mt: .4, fontWeight: 700, fontSize: 13 }}>{out.artifact.split('/').pop()} · {fmtDur(fin.content?.duration ?? 0)} · timeline v{fin.content?.timeline_ref?.version ?? '?'}</Typography>
+                    <Typography variant="caption" color="text.secondary">{fin.content?.chapters?.length ?? 0} 章 · 生成于 {fin.updated_at ? new Date(fin.updated_at * 1000).toLocaleString() : '—'}</Typography>
+                  </> : fin.done
+                    ? <Typography variant="body2" color="text.secondary" sx={{ mt: .4 }}>上游变化导致失效——重新生成最终视频。</Typography>
+                    : <Typography variant="body2" color="text.secondary" sx={{ mt: .4 }}>{missingFirst && missingFirst.key !== 'final' ? `生产链未完成：先完成「${missingFirst.label}」。` : '下一件需要处理：生成最终视频。'}</Typography>}
+                </Box>
+              </Stack>
+              <Stack direction="row" spacing={1} flexShrink={0}>
+                {ready && out.format === 'mp4' && <Button size="small" variant="outlined" startIcon={<VisibilityRounded />} onClick={() => setPreviewOpen(true)} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>Preview</Button>}
+                {ready && <Button size="small" variant="outlined" startIcon={<FolderOpenRounded />} onClick={openFinalFolder} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>Open Folder</Button>}
+                <Button size="small" variant="contained" startIcon={busy === 'compose' ? <CircularProgress size={13} color="inherit" /> : <VideoCameraBackRounded />} onClick={composeFinal} disabled={busy !== null || (missingFirst !== undefined && missingFirst.key !== 'final')} sx={{ bgcolor: '#626ed1' }}>{busy === 'compose' ? '合成中…' : ready ? 'Regenerate' : '生成最终视频'}</Button>
+              </Stack>
+            </Stack>
+          </Paper>
+        })()}
+      </Paper>
     </>}
 
     {/* 创建对话框 */}
@@ -611,7 +700,18 @@ function ScriptWorkspaceView() {
         <Alert icon={<InfoRounded fontSize="small" />} severity="info" sx={{ borderRadius: 2.5, mb: 1.5 }}>scene_plan.json 已就绪（{proj?.scene_plan?.chapters?.length ?? 0} 章）。Scene Proposal 决策链由 M3 治理体系承接（AI 产候选 → 人工确认 → Artifact Version）；A-012 完成交接入口，桥接（scene_plan → M1 Scene Proposal 链路）待接线。</Alert>
         <Typography variant="body2" color="text.secondary">后续步骤：逐场景生成候选 → 确认 → scene 资产版本（C-036 Rule 4：仅确认的 Artifact Version 创建跨阶段依赖）。</Typography>
       </DialogContent>
-      <DialogActions><Button onClick={() => setHandoffOpen(false)}>关闭</Button></DialogActions>
+      <DialogActions><Button onClick={() => { setHandoffOpen(false) }}>关闭</Button></DialogActions>
+    </Dialog>
+
+    {/* Final Output 预览（C-047 ⑤：/api/media 服务 renders/final 产物） */}
+    <Dialog open={previewOpen} onClose={() => setPreviewOpen(false)} fullWidth maxWidth="md">
+      <DialogTitle>最终视频预览<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>renders/final 产物 · 只读</Box></DialogTitle>
+      <DialogContent>
+        {proj?.production.final.content?.output?.format === 'mp4'
+          ? <video controls autoPlay src={`${BACKEND}/api/media/${proj.production.final.content.output.artifact}`} style={{ width: '100%', borderRadius: 10, bgcolor: '#000', maxHeight: '60vh' }} />
+          : <Alert icon={<InfoRounded fontSize="small" />} severity="info" sx={{ borderRadius: 2.5 }}>mock 产物不可预览——真实 mp4 由 ffmpeg provider 生成（CLI：script render-execute --provider ffmpeg && script compose --provider ffmpeg_concat）。</Alert>}
+      </DialogContent>
+      <DialogActions><Button onClick={() => setPreviewOpen(false)}>关闭</Button></DialogActions>
     </Dialog>
   </Box>
 }
