@@ -34,7 +34,8 @@
 | A-024 | M5 Timeline Fact Correction Freeze Review（F1~F6 核销：Timeline 未特殊化 / Patch 唯一路径 / Governance 未绕过 / Immutable Boundary / Correction≠Editing / Intelligence 边界） | 边界冻结（M5） | docs/M5-Freeze-Review.md | ✅ 已冻结（M5 Freeze Review 通过 2026-08-05；M5 FROZEN） |
 | A-025 | M6-00 Quality Intelligence Observation Contract（生产链质量事实观察层：Signal ≠ Score / Signal ≠ Decision / Report ≠ Correction / Analyzer 不改 Artifact / Signal 绑定事实来源 / 修复归 M5；不产生内容决策、不修改 Artifact、不替代 Human Correction） | 边界冻结（M6） | 模块管线（quality_signal / quality_report）/ UI（Quality Report Projection） | ✅ 已冻结（M6-00 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
 | A-026 | M6-01 Quality Signal Collection Contract（确定性事实传感器层：Provider 唯一生产入口 / 输入=Artifact Graph+Version Snapshot / Collector 只聚合不判断 / Signal 是 Artifact 不污染生产事实） | 边界冻结（M6） | 模块管线（quality_signal） | ✅ 已冻结（M6-01 Frozen Contract 2026-08-05；实现完成 98ba6c4，707 tests） |
-| A-027 | M6-02 Quality Report Projection Contract（Report = Signal 人类可读投影：不产生新质量事实 / 不改变 Signal 生命周期 / Report 是 snapshot 非动态查询 / Summary 是统计非评分） | 边界冻结（M6） | 模块管线（quality_signal）/ UI（Quality Dashboard） | ✅ 已冻结（M6-02 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
+| A-027 | M6-02 Quality Report Projection Contract（Report = Signal 人类可读投影：不产生新质量事实 / 不改变 Signal 生命周期 / Report 是 snapshot 非动态查询 / Summary 是统计非评分） | 边界冻结（M6） | 模块管线（quality_signal）/ UI（Quality Dashboard） | ✅ 已冻结（M6-02 Frozen Contract 2026-08-05；实现完成 f15554a，714 tests） |
+| A-028 | M6-03 Quality Assisted Correction Proposal Contract（候选修正生成层：AI 解释问题并生成候选 Patch Proposal，不产生事实修改、不绕过 Human Confirm；Signal → AssistedProposal → Human Review → Correction Proposal → TimelinePatch） | 边界冻结（M6） | 模块管线（quality_signal）/ UI（Quality Dashboard） | ✅ 已冻结（M6-03 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
 
 ## 二、审计发现（三文档一致性审计，2026-08-03）
 
@@ -1534,6 +1535,72 @@ M6-01 第一批 Signal 范围（只做确定性规则，无 LLM）:
 路线注记: M6-03 改名 Quality Assisted Correction Proposal（原
       Correction Suggestion）——AI 可提出候选，但最终仍属 Proposal
       层，不拥有 Engine 名义的"决定权"
+类型: 边界冻结（M6） | 涉及: 模块管线（quality_signal）/ UI
+      （Quality Dashboard）| 状态: ✅ 已冻结（用户裁决 2026-08-05；
+      契约冻结，实现未开始）
+```
+
+**C-055 M6-03 Assisted Proposal Boundary（用户裁决 2026-08-05）**
+
+```
+动机: M6-02（C-054）后 Signal → Report 观察链闭合。M6-03 若直接做
+      "Quality Assisted Correction Proposal" 极易把 M5 Human
+      Correction 演化成"AI 自动修复系统"——先冻结边界。M6-03 角色：
+      AI 可以解释问题并生成候选 Patch Proposal，但不能产生事实
+      修改，也不能绕过 Human Confirm。命名冻结：Quality Assisted
+      Correction Proposal（候选修正生成层）；禁止 Auto Correction /
+      Smart Fix / AI Repair / Timeline Optimization（暗示系统拥有
+      决策权）。
+核心边界（六条冻结条款）:
+  1. Proposal 不是 Correction——链路:
+     QualitySignal → AssistedProposal → Human Review →
+       Correction Proposal → TimelinePatch
+     禁止 Signal → Patch → Timeline v2
+  2. AI 输出 Candidate Change，不输出 Action——无 apply:true /
+     confidence / recommendation_score（C-033 延续）
+  3. v0.1 不需要 LLM——Signal Pattern + Correction Template =
+     Candidate Proposal（确定性模板映射，无 provider 调用）：
+     subtitle_boundary_gap → subtitle_shift_candidate
+       （delta = 对齐 boundary 的确定性计算）
+     scene_empty_window → scene_duration_adjustment_candidate
+       （delta 待人工确定——无事实可推导目标时长）
+     audio_duration_mismatch → review only（不产候选）
+     artifact_stale → regenerate_suggestion（建议重新生成）
+     禁止"LLM 看视频 → 理解问题 → 自动提出修改"
+  4. 新 Artifact: AssistedProposal——不复用 M5 Proposal（M5
+     Proposal = 人已明确想修改什么；M6 Proposal = 系统发现可能
+     需要修改，语义不同）：
+     quality/assisted_proposals/proposal_<seq>.json
+     schema v0.1（extra="forbid"）: version "0.1" / source_signal /
+       target{artifact_type, artifact_ref} / candidate_change /
+       evidence / generated_from{"model": "rule_based_v0"} /
+       status Literal["generated", "accepted_for_review",
+       "dismissed"]
+     没有 confirmed / applied / fixed（修复生命周期属于 M5）
+  5. GUI 不进入 M5 Pending——Quality Dashboard → Signal →
+     Generate Candidate → Assisted Suggestions（"发现字幕可能偏移
+     0.8s"）→ [Review] → M5 Correction Review → [Confirm]；
+     中间多一层，候选不进 M5 pending 列表
+  6. 三条不变式（F1~F3）:
+     F1 Assisted Proposal 不产生 Artifact Version——生成 proposal
+        前后 timeline/render/final hash 不变
+     F2 Human 是唯一决策来源——Assisted Proposal → Human Proposal
+        → TimelinePatch
+     F3 错误建议允许存在——Reject 是正常路径，不要把 Proposal 当
+        异常
+不做: 自动 apply patch（绕过 M5）/ 自动重新渲染（Execution 权限）/
+      视频理解模型（M7 Intelligence）/ LLM 修改字幕文本（内容
+      决策）/ Timeline Canvas（编辑器滑坡）/ Quality Score（C-033）
+范围: src/modules/quality_signal/（assisted_proposal schema +
+      candidate 规则引擎）+ script_api assisted 端点（candidates /
+      review / dismiss）+ GUI Assisted Suggestions + 测试
+验收（实现期）:
+  A. 生成候选不改变任何 Artifact（F1 hash invariant）
+  B. 候选 → M5 Review 桥接：候选只预填 target/delta，propose /
+     confirm 仍走 M5 治理链（F2）
+  C. 候选可 dismissed（F3 正常路径）；schema 无 apply / confidence /
+     recommendation_score（C-033）
+  D. 无 LLM 依赖（确定性模板映射；无 provider 调用）
 类型: 边界冻结（M6） | 涉及: 模块管线（quality_signal）/ UI
       （Quality Dashboard）| 状态: ✅ 已冻结（用户裁决 2026-08-05；
       契约冻结，实现未开始）
