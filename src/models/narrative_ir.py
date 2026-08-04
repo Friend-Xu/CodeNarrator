@@ -97,6 +97,8 @@ class ProjectIR(BaseModel):
     content_type: str = Field(default="general", description="Content archetype: tutorial, tech_launch, comparison, howto, documentary")
     target_audience: str = Field(default="", description="Target audience description and knowledge baseline")
     chapters: list[ChapterIR] = Field(default_factory=list)
+    metadata: dict = Field(default_factory=dict,
+                           description="Generation metadata（如 generation_context 预设快照，A-010）")
 
     def all_nodes(self) -> list[NarrativeNode]:
         return [n for ch in self.chapters for n in ch.nodes]

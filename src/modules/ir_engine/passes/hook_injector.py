@@ -2,6 +2,7 @@
 
 from src.modules.ir_engine.engine import IRPass, PassContext, PassResult
 from src.models.narrative_ir import ProjectIR
+from src.modules.preset_registry import render_direction
 from src.utils.json_parser import parse_json, is_truncated
 from src.modules.ir_engine.recovery import FailureScenario, RecoveryRegistry
 from src.utils.prompt_loader import load_prompt
@@ -21,6 +22,7 @@ class HookInjector(IRPass):
         prompt = load_prompt("pass_hook_injector.md").format(
             ir=ir_json,
             core_insights=insights,
+            hook_strategy=render_direction(ctx.metadata.get("preset", {}), "hook"),
         )
         recovery = RecoveryRegistry(max_attempts=ctx.max_retries)
 

@@ -18,7 +18,12 @@ _SCENE_MARKERS = DEFENSE_MARKERS + ("Scene 修订助手", "候选场景")
 _ALLOWED_KINDS = ("text", "code", "concept", "list", "reference")
 
 
-def _find_scene(store: ArtifactStore) -> dict:
+def _find_scene(store: ArtifactStore, step_id: str | None = None) -> dict:
+    """M4-02：step_id 有 per-step 资产 scene_<step_id> → 读它；否则 M1 单 "scene"。"""
+    if step_id:
+        doc = store.read(f"scene_{step_id}")
+        if doc:
+            return doc
     doc = store.read("scene")
     if not doc:
         raise RuntimeError("scene 不存在，先 propose_scene 并确认")
@@ -26,15 +31,39 @@ def _find_scene(store: ArtifactStore) -> dict:
 
 
 def _scene_step(store: ArtifactStore, step_id: str) -> dict:
-    from src.core.models import Script
+    """step 上下文：script step（M1）优先；scene_plan step（M4-02）兜底。
+
+    scene_plan step 无 purpose dict——合成 {intent: explain, key_message:
+    title}（bridge 语义，供骨架重建/修订 prompt 使用）。
+    """
     sc = store.read("script")
-    if not sc:
-        raise RuntimeError("script 不存在，先 write_script")
-    s = Script.model_validate(sc["content"])
-    for ch in s.chapters:
-        for st in ch.steps:
-            if st.id == step_id:
-                return st.model_dump()
+    if sc:
+        from src.core.models import Script
+        s = Script.model_validate(sc["content"])
+        for ch in s.chapters:
+            for st in ch.steps:
+                if st.id == step_id:
+                    return st.model_dump()
+    from src.utils.file_io import read_json
+    from pathlib import Path
+    plan_path = Path(store.root) / "scenes" / "scene_plan.json"
+    if plan_path.exists():
+        plan = read_json(str(plan_path))
+        for ch in plan.get("chapters", []):
+            for st in ch.get("steps", []):
+                if st.get("step_id") == step_id:
+                    narration = ""
+                    script_path = Path(store.root) / "planning" / "script.json"
+                    if script_path.exists():
+                        sdata = read_json(str(script_path))
+                        for sec in sdata.get("sections", []):
+                            for n in sec.get("narration", []):
+                                if n.get("id") == st.get("narration_ref"):
+                                    narration = n.get("text", "")
+                    return {"id": step_id,
+                            "purpose": {"intent": "explain",
+                                        "key_message": (st.get("title") or "")[:60]},
+                            "narration": narration}
     raise KeyError(f"step 不存在: {step_id}")
 
 
@@ -83,7 +112,7 @@ class SceneBodyRevisionProvider:
     def generate(self, step_id: str, intent: str) -> dict:
         import json
 
-        scene = _find_scene(self._store)["content"]
+        scene = _find_scene(self._store, step_id)["content"]
         old = scene.get("body", [])
         old_s = json.dumps(old, ensure_ascii=False)
         step = _scene_step(self._store, step_id)
@@ -122,7 +151,7 @@ class SceneTypeRevisionProvider:
     def generate(self, step_id: str, intent: str) -> dict:
         from src.renderers.html.registry import SCENE_REGISTRY
         candidates = list(SCENE_REGISTRY)
-        scene = _find_scene(self._store)["content"]
+        scene = _find_scene(self._store, step_id)["content"]
         old = scene.get("type", "")
         step = _scene_step(self._store, step_id)
         if self._llm is None:
@@ -153,7 +182,7 @@ def apply_scene_revision(store: ArtifactStore, step_id: str, field: str,
     """
     import json
 
-    doc = _find_scene(store)
+    doc = _find_scene(store, step_id)
     content = dict(doc["content"])
     if field == "body":
         if isinstance(new_value, str):  # 候选以 JSON 字符串承载（R2 契约）
@@ -169,6 +198,6 @@ def apply_scene_revision(store: ArtifactStore, step_id: str, field: str,
     else:
         raise ValueError(f"scene 不支持修订字段: {field}")
     sc = store.read("script")
-    return store.write("scene", content,
-                       generated_from=[{"artifact": "script",
-                                        "version": sc["version"]}])
+    edges = [{"artifact": "script", "version": sc["version"]}] if sc else []
+    asset_id = f"scene_{step_id}" if store.read(f"scene_{step_id}") else "scene"
+    return store.write(asset_id, content, generated_from=edges)

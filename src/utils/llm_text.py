@@ -18,6 +18,8 @@ def rewrite_with_guard(llm, *, system: str, prompts: list[str], fallback: str,
                        max_tokens: int = 300, markers=DEFENSE_MARKERS) -> str:
     """逐 prompt 尝试 LLM 输出；命中防御 marker / 空响应 / 异常 → 下一个 prompt；全败 → fallback。
 
+    max_tokens=300 与调用方 ≤60 字口播约束匹配；若调用方放宽字数约束，
+    需同步上调（推理型模型预算含推理过程，2026-08-04 校准）。
     llm 为 None（无 API key / 模板确定性模式）→ 直接 fallback。
     """
     if llm is None:

@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 
 from src.core.artifacts import ArtifactStore
 from src.core.models import QualitySnapshot
-from src.services.revision import NARRATION_MAX_LEN, _terms
+from src.services.revision import NARRATION_MAX_LEN, extract_terms
 from src.utils.llm_text import FORBIDDEN_WORDS
 
 POLICY = "constraint_check"
@@ -47,7 +47,7 @@ def _checks_for(store: ArtifactStore, artifact_id: str, content: dict) -> tuple[
     # entity 覆盖：knowledge 事实术语 → 任一 narration 出现（观察缺失，不阻断）
     kn = store.read("knowledge")
     if kn:
-        terms = {t for f in kn["content"].get("facts", []) for t in _terms(f.get("statement", ""))}
+        terms = {t for f in kn["content"].get("facts", []) for t in extract_terms(f.get("statement", ""))}
         missing = sorted(t for t in terms if not any(t in s.get("narration", "") for s in steps))
         if missing:
             checks.append({"type": "entity_integrity", "result": "fail",

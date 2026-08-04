@@ -2,6 +2,7 @@
 
 from src.modules.ir_engine.engine import IRPass, PassContext, PassResult
 from src.models.narrative_ir import ProjectIR
+from src.modules.preset_registry import render_direction
 from src.utils.json_parser import parse_json, is_truncated
 from src.modules.ir_engine.recovery import FailureScenario, RecoveryRegistry
 from src.utils.prompt_loader import load_prompt
@@ -23,6 +24,7 @@ class ShotPlanner(IRPass):
             ir=ir_json,
             visual_opportunities=opps,
             weak_sections=weak,
+            visual_direction=render_direction(ctx.metadata.get("preset", {}), "shot"),
         )
         recovery = RecoveryRegistry(max_attempts=ctx.max_retries)
 

@@ -22,7 +22,10 @@ def _store_with_script(tmp_path):
     store = ArtifactStore(str(tmp_path / "ws"))
     p = tmp_path / "a.md"
     p.write_text("# 权限模式\n\n六种模式控制 Agent 访问。", encoding="utf-8")
-    materialize.collect(str(p), store)
+    # 事实 LLM：无 LLM/失败不再产占位事实（2026-08-04）→ 流程测试需显式事实
+    materialize.collect(str(p), store,
+                        llm=FakeLLM(['[{"id":"f_001","statement":"六种模式控制 Agent 访问",'
+                                     '"source_ref":"a.md"}]']))
     from src.services.proposal import ProposalService, accept_outline_proposal
     proposals = outline.propose_outlines(store, target_sec=120)
     svc = ProposalService(str(store.root))
@@ -133,7 +136,21 @@ def test_apply_scene_creates_artifact(tmp_path):
     v = apply_scene(store, r["candidate"], "cr_scene_n_001")
     assert v == 1
     sc = store.read("scene")
-    assert sc["generated_from"] == [{"artifact": "script", "version": 1}]
+    assert sc["generated_from"] == [{"artifact": "script", "version": 1,
+                                     "step_id": "n_001"}]  # C-035 溯源：属于哪一步
+
+
+def test_apply_scene_step_id_from_proposal_target(tmp_path):
+    """提案 target 优先（比 proposal_id 约定更可信）：场景 belongs_to 提案声明的步。"""
+    from src.services.proposal import ProposalService
+    store = _store_with_script(tmp_path)
+    svc = ProposalService(str(store.root))
+    svc.create({"proposal_id": "cr_scene_n_005", "type": "creation",
+                "target": {"artifact_id": "scene", "step_id": "n_005"},
+                "change_summary": "x", "impact_set": [], "payload": {}})
+    r = generate_scene_candidate(store, None, "n_005")
+    apply_scene(store, r["candidate"], "cr_scene_n_005")
+    assert store.read("scene")["generated_from"][0]["step_id"] == "n_005"
 
 
 def test_generate_candidate_llm_output_validated(tmp_path):

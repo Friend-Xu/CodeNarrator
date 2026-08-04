@@ -16,13 +16,14 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, Form, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from src.agent import mcp_server as tools
 from src.core.artifacts import ArtifactStore
+from src.ui.script_api import router as script_router
 
 app = FastAPI(title="CodeNarrator Creator Workspace")
 
@@ -30,11 +31,18 @@ app = FastAPI(title="CodeNarrator Creator Workspace")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"],
                    allow_headers=["*"])
 
+# A-012 剧本工作台（Script Domain 控制台：preset 卡 / Intent Diff / 状态投影）
+app.include_router(script_router)
+
 _events: list[dict] = []
 _subscribers: list[asyncio.Queue] = []
 _EVENT_TYPES = ("GenerationStarted", "ProposalCreated", "MaterialRequested",
                 "ValidationCompleted", "VersionCreated", "SessionResumed",
                 "ErrorOccurred")
+
+# 后台知识提取：素材收集立即返回，LLM 提取不阻塞 GUI（②知识卡显示"提取中"）
+_extraction_tasks: dict[str, asyncio.Task] = {}  # material_id -> task（内存态，重启丢失）
+_extraction_lock = asyncio.Lock()  # 串行化知识合并写入（并发收集时按序合并）
 
 
 def emit(event_type: str, payload: dict) -> None:
@@ -68,20 +76,37 @@ def _projection() -> dict:
     script = store.read("script")
     steps = []
     if script:
+        from src.services.scene_plan import M1_VARIANTS, MATRIX
         for ch in script["content"].get("chapters", []):
             for s in ch.get("steps", []):
+                intent = s.get("purpose", {}).get("intent", "")
+                default_type = MATRIX.get(intent, ["statement"])[0]
                 steps.append({"id": s["id"], "narration": s.get("narration", ""),
                               "duration_sec": s.get("duration_sec", 0),
-                              "intent": s.get("purpose", {}).get("intent", ""),
+                              "intent": intent,
+                              "key_message": s.get("purpose", {}).get("key_message", ""),
+                              "visual_hint": s.get("visual_hint", ""),
+                              "fact_refs": list(s.get("fact_refs", [])),
+                              "scene_type": M1_VARIANTS.get(default_type, default_type),
                               "status": s.get("status", "draft")})
     scene = store.read("scene")
     scene_view = None
+    scene_html = ""
     if scene:
+        # 溯源：场景属于哪一步（C-035 边携带 step_id；旧资产缺省 "?"）
+        step_id = next((e["step_id"] for e in scene.get("generated_from", [])
+                        if e.get("step_id")), "?")
         scene_view = {"type": scene["content"]["type"],
-                      "step_id": scene["content"].get("step_id", "?"),
+                      "step_id": step_id,
                       "version": scene["version"], "stale": store.is_stale("scene")}
+        try:
+            from src.renderers.html.registry import HtmlRenderer
+            r = HtmlRenderer().render(scene["content"], {})
+            scene_html = r["content"]["html"]
+        except Exception:
+            scene_html = ""  # 场景渲染失败不阻断投影
 
-    from src.services.materialize import asset_requirements, material_requests
+    from src.services.materialize import asset_requirements, material_requests, material_view
     from src.services.proposal import ProposalService
     from src.services.audio import audio_segments
     from src.services.subtitle import subtitle_segments
@@ -89,12 +114,48 @@ def _projection() -> dict:
     from src.services.voice import current_identity
     from src.services.visual import current_direction
     from src.services import decision_log
+    materials = material_view(store)
+    for m in materials:
+        if m["id"] in _extraction_tasks:
+            m["extraction"] = "pending"  # 内存态合并：任务在跑即 pending（重启后靠持久化状态）
+    knowledge = store.read("knowledge")
+    knowledge_facts = []
+    if knowledge:
+        excluded = set(knowledge["content"].get("excluded_ids", []))
+        mat_titles = {m.get("id"): m.get("title", "") for m in materials}
+        knowledge_facts = [{"id": f.get("id", ""),
+                            "statement": str(f.get("statement", "")),  # 全文，不截断（审阅前提）
+                            "source_ref": str(f.get("source_ref", "")),
+                            "material_id": f.get("material_id"),
+                            "material_title": mat_titles.get(f.get("material_id"), ""),
+                            "excluded": f.get("id", "") in excluded}
+                           for f in knowledge["content"].get("facts", [])]
+    outline = store.read("outline")
+    outline_view = None
+    if outline:
+        c = outline["content"]
+        outline_view = {
+            "title": str(c.get("title", "")),
+            "total_duration_sec": c.get("total_duration_sec", 0),
+            "hook": str(c.get("hook", "")),
+            "contrarian": str(c.get("contrarian", "")),
+            "chapters": [{"title": str(ch.get("title", "")),
+                          "purpose": str(ch.get("purpose", "")),
+                          "duration_sec": ch.get("duration_sec", 0),
+                          "fact_refs": list(ch.get("fact_refs", []))}
+                         for ch in c.get("chapters", [])],
+        }
     svc = ProposalService(str(store.root))
     pending = svc.get_pending()
     return {
         "assets": assets,
         "steps": steps,
         "scene": scene_view,
+        "scene_html": scene_html,
+        "knowledge_facts": knowledge_facts,
+        "knowledge_extracting": bool(_extraction_tasks),
+        "materials": materials,
+        "outline": outline_view,
         "asset_requirements": asset_requirements(store),
         "material_requests": material_requests(store),
         "pending_proposals": pending,
@@ -135,7 +196,10 @@ async def run_tool(name: str, body: dict) -> JSONResponse:
              "error": f"human-only 工具 {name} 需要 confirmed: true（C-037：决策权归 Human）"},
             status_code=403)
     try:
-        result = json.loads(fn(**{k: v for k, v in body.items() if k != "confirmed"}))
+        # 同步工具放线程执行：TTS 内部 asyncio.run 不能在事件循环里跑；
+        # 且慢调用（LLM/TTS）不阻塞 /api/state 与 SSE 事件流
+        kwargs = {k: v for k, v in body.items() if k != "confirmed"}
+        result = json.loads(await asyncio.to_thread(fn, **kwargs))
     except TypeError as e:
         return JSONResponse({"ok": False, "error": f"参数错误: {e}"}, status_code=400)
     except Exception as e:
@@ -170,6 +234,65 @@ async def upload_material(request_id: str = Form(...), file: UploadFile = File(.
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
 
 
+@app.post("/api/material")
+async def collect_material_api(url: str = Form(""), file: UploadFile | None = File(None)) -> JSONResponse:
+    """素材收集（C-038 B1）：URL 或文件上传 → material 落盘即返回，知识后台提取。
+
+    Provenance：Material.source = url / 文件名（source_reference），
+    本地工程路径不进 Artifact；失败不落资产（E-005 语义延续）。
+    提取状态：返回 extraction=pending，投影 knowledge_extracting=true，
+    完成经 SSE 通知（ValidationCompleted）。
+    """
+    try:
+        from src.services import materialize
+        if file is not None:
+            store = _store()
+            asset_dir = store.root / "assets"
+            asset_dir.mkdir(exist_ok=True)
+            safe = (file.filename or "material").replace("\\", "_").replace("/", "_")
+            target = asset_dir / safe
+            target.write_bytes(await file.read())
+            r = await asyncio.to_thread(
+                materialize._collect_source, str(target), store,
+                source_reference=safe, source_type="file")
+        elif url.strip():
+            r = await asyncio.to_thread(
+                materialize._collect_from_url_source, url.strip(), _store())
+        else:
+            return JSONResponse({"ok": False, "error": "需要 url 或 file"}, status_code=400)
+        _spawn_extraction(r["material_id"], r["title"], r["head"])
+        return JSONResponse({"ok": True, "title": r["title"], "material_id": r["material_id"],
+                             "facts": 0, "extraction": "pending"})
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+
+
+def _spawn_extraction(material_id: str, title: str | None = None,
+                      head: str | None = None) -> None:
+    """后台知识提取：标记 pending → LLM 提取 → 状态落盘（done/failed）→ SSE 通知。
+
+    title/head 缺省（重试路径）→ extract_knowledge 从素材记录读 head 快照。
+    """
+    from src.services.materialize import _set_extraction, extract_knowledge
+
+    _set_extraction(_store(), material_id, "pending")  # update_content，不 bump 版本
+
+    async def run():
+        try:
+            async with _extraction_lock:
+                added = await asyncio.to_thread(
+                    extract_knowledge, _store(), material_id, title, head, tools._llm())
+            emit("ValidationCompleted", {"tool": "knowledge_extraction",
+                                         "material_id": material_id, "facts": added})
+        except Exception as e:
+            print(f"[server] 知识提取失败: {e}", file=sys.stderr)
+            emit("ErrorOccurred", {"tool": "knowledge_extraction", "error": str(e)})
+        finally:
+            _extraction_tasks.pop(material_id, None)
+
+    _extraction_tasks[material_id] = asyncio.create_task(run())
+
+
 @app.get("/api/media/{path:path}")
 def media(path: str):
     """媒体文件服务（audio 播放 / subtitle SRT 查看）：path 相对 workspace 根，
@@ -182,6 +305,44 @@ def media(path: str):
         return JSONResponse({"error": "media not found"}, status_code=404)
     media_type = "text/plain; charset=utf-8" if path.endswith(".srt") else "audio/mpeg"
     return FileResponse(p, media_type=media_type)
+
+
+@app.get("/api/export")
+def export_presentation():
+    """M4-01 MVP：当前资产 → 完整 HTML 讲解页（manifest 的可见产物）。"""
+    try:
+        from src.services.export_html import render_presentation
+        return HTMLResponse(render_presentation(_store()))
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@app.post("/api/material/retry")
+async def retry_material_api(body: dict) -> JSONResponse:
+    """重试知识提取（失败态恢复）：读回素材记录 head 快照重跑，无需重新上传。
+
+    后台任务与收集共用 _spawn_extraction；完成经 SSE 通知（ValidationCompleted）。
+    """
+    try:
+        from src.services.materialize import _materials_of
+        material_id = str(body.get("material_id", ""))
+        if not any(m.get("id") == material_id for m in _materials_of(_store())):
+            return JSONResponse({"ok": False, "error": f"未知素材: {material_id}"},
+                                status_code=404)
+        _spawn_extraction(material_id)
+        return JSONResponse({"ok": True, "material_id": material_id,
+                             "extraction": "pending"})
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+
+
+def _normalize_extraction_state() -> None:
+    """启动归一：服务重启中断的 pending 素材 → failed（后台任务已不存在，不再显示"提取中"）。"""
+    from src.services.materialize import _materials_of, _set_extraction
+    store = _store()
+    for m in _materials_of(store):
+        if m.get("extraction") == "pending" and m.get("id") not in _extraction_tasks:
+            _set_extraction(store, m["id"], "failed", "提取中断（服务重启），点重试")
 
 
 @app.get("/api/events")
@@ -210,5 +371,8 @@ if _ui_dist.exists():
 
 
 if __name__ == "__main__":
+    import os
     import uvicorn
-    uvicorn.run(app, host="127.0.0.1", port=8000)
+    _normalize_extraction_state()
+    port = int(os.environ.get("CODENARRATOR_PORT", "8000"))
+    uvicorn.run(app, host="127.0.0.1", port=port)

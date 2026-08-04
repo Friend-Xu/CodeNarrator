@@ -83,15 +83,21 @@ class ArtifactStore:
             json.dumps(cur, ensure_ascii=False, indent=2), encoding="utf-8")
         return cur["version"]
 
-    def update_content(self, artifact_id: str, content: dict) -> int:
+    def update_content(self, artifact_id: str, content: dict,
+                       generated_from: list[dict] | None = None) -> int:
         """当前指针内容写（嵌套状态写回，如 step.status）：不产生新版本。
 
         与 approve 的区别：不动资产级 status（步骤级状态转移不改资产状态）。
+        generated_from 可选：确定性重组装 reconcile 时刷新依赖边到当前
+        版本——内容不变 → 不 bump 版本 → 不制造下游假 stale（C-044；
+        versions/ 保持不可变，只动根指针）。
         """
         cur = self.read(artifact_id)
         if not cur:
             return 0
         cur["content"] = content
+        if generated_from is not None:
+            cur["generated_from"] = generated_from
         cur["updated_at"] = round(time.time(), 2)
         (self.root / f"{artifact_id}.json").write_text(
             json.dumps(cur, ensure_ascii=False, indent=2), encoding="utf-8")

@@ -1,20 +1,20 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import {
-  Alert, Avatar, Box, Button, Card, CardContent, Chip, Dialog, DialogActions,
+  Alert, Avatar, Box, Button, Card, CardContent, Chip, CircularProgress, Dialog, DialogActions,
   DialogContent, DialogTitle, Divider, IconButton, LinearProgress, Menu, MenuItem,
-  Paper, Stack as MuiStack, Tab, Tabs, TextField, Tooltip, Typography,
+  Paper, Stack as MuiStack, TextField, Tooltip, Typography,
 } from '@mui/material'
 import {
   AddPhotoAlternateRounded, ArrowDropDownRounded, AutoAwesomeRounded,
-  CheckCircleRounded, CheckRounded, ChevronRightRounded, CloseRounded, CodeRounded,
-  DescriptionRounded, EditNoteRounded, ErrorOutlineRounded, GraphicEqRounded,
-  ImageRounded, LayersRounded, MenuBookRounded, NotificationsNoneRounded,
+  CheckCircleRounded, CheckRounded, ChevronRightRounded, CloseRounded,
+  DeleteOutlineRounded, DescriptionRounded, EditNoteRounded, ErrorOutlineRounded, GraphicEqRounded,
+  ImageRounded, InfoRounded, LayersRounded, MenuBookRounded, NotificationsNoneRounded,
   PlayArrowRounded, PsychologyRounded, SendRounded, SmartToyRounded,
   SubtitlesRounded, TaskAltRounded, VideoCameraBackRounded, VisibilityRounded,
   WarningAmberRounded,
 } from '@mui/icons-material'
 
-type View = 'overview' | 'review' | 'scene'
+type View = 'overview' | 'review' | 'scene' | 'script'
 type Tone = 'success' | 'purple' | 'warning' | 'info' | 'neutral'
 type Event = { message: string; icon: ReactNode; time: string }
 
@@ -33,20 +33,37 @@ const toneStyles: Record<Tone, { color: string; background: string; border: stri
   info: { color: '#5264c8', background: '#eef0ff', border: '#dfe3ff' },
   neutral: { color: '#6b7280', background: '#f3f5f8', border: '#e3e7ee' },
 }
-const steps: StepCardData[] = [
-  { id: '001', type: 'Explain', duration: '08s', status: '已批准', tone: 'purple' as Tone, copy: 'Claude Code 提供了六种权限模式，帮助你在安全与效率之间找到平衡。', icon: <MenuBookRounded /> },
-  { id: '002', type: 'Code', duration: '12s', status: '草稿', tone: 'neutral' as Tone, copy: '通过 permissionMode 配置访问级别，让每一次工具调用都清晰可见。', icon: <CodeRounded /> },
-  { id: '003', type: 'Explain', duration: '10s', status: '待审阅', tone: 'warning' as Tone, copy: '接下来，我们用一个简单的例子演示如何开启安全模式。', icon: <LayersRounded /> },
-]
+const statusLabels: Record<string, string> = {
+  stale: '已失效', approved: '已批准', draft: '草稿', ready: '就绪',
+  open: '待处理', resolved: '已解决', skipped: '已跳过', proposal: '提案',
+  generating: '生成中', requested: '待处理', pending: '待处理',
+  pass: '通过', warn: '注意', checked: '已检查', fail: '未通过',
+}
+const assetTypeLabels: Record<string, string> = { visual_reference: '视觉参考' }
+const eventLabels: Record<string, string> = {
+  GenerationStarted: '生成开始', ProposalCreated: '提案已创建',
+  MaterialRequested: '素材请求', ValidationCompleted: '校验完成',
+  VersionCreated: '版本已创建', SessionResumed: '会话恢复', ErrorOccurred: '错误',
+}
+const decisionActionLabels: Record<string, string> = {
+  accepted: '已接受', rejected: '已拒绝', applied: '已应用', skipped: '已跳过',
+}
+const sceneTypeLabels: Record<string, string> = {
+  statement: '陈述', comparison: '对比', code: '代码演示', flow: '流程',
+  timeline: '时间线', summary: '总结',
+}
+
 const impactSet = ['Scene 003 · 画面', 'Audio 003 · 配音', 'Subtitle 003 · 字幕']
 
-type StepCardData = { id: string; type: string; duration: string; status: string; tone: Tone; copy: string; icon: ReactNode }
+type StepCardData = { id: string; type: string; duration: string; status: string; tone: Tone; copy: string; icon: ReactNode; keyMessage: string; visualHint: string; factCount: number; sceneType: string }
 
 // ── 后端对接数据层（M1：静态 seed 降级为 fallback，后端可达时用真实投影）──
-const BACKEND = 'http://127.0.0.1:8000'
+// 同源适配：生产构建由后端同端口提供（空字符串 = 相对路径，端口变化自动跟随）；
+// 开发模式（vite dev 5173）经 GUI/.env.development 的 VITE_BACKEND 指向后端。
+const BACKEND = (import.meta.env.VITE_BACKEND as string | undefined) ?? ''
 
 type AssetView = { artifact_id: string; version: number; status: string; stale: boolean }
-type StepView = { id: string; narration: string; duration_sec: number; intent: string; status: string }
+type StepView = { id: string; narration: string; duration_sec: number; intent: string; status: string; key_message: string; visual_hint: string; fact_refs: string[]; scene_type: string }
 type ProjEvent = { type: string; payload: Record<string, unknown> }
 type MaterialRequestView = {
   request_id: string
@@ -121,7 +138,12 @@ type Projection = {
   quality: QualityView | null
   events: ProjEvent[]
   stale_view: string[]
-  scene: { type: string; version: number } | null
+  scene: { type: string; step_id: string; version: number; stale: boolean } | null
+  scene_html: string
+  knowledge_facts: { id: string; statement: string; source_ref?: string; material_id?: string | null; material_title?: string; excluded: boolean }[]
+  knowledge_extracting: boolean
+  materials: { id: string; title: string; source: string; source_type: string; collected_at?: string; extraction?: string; extraction_error?: string }[]
+  outline: { title: string; total_duration_sec: number; hook: string; contrarian: string; chapters: { title: string; purpose: string; duration_sec: number; fact_refs: string[] }[] } | null
 }
 
 const eventIcon: Record<string, ReactNode> = {
@@ -133,13 +155,6 @@ const eventIcon: Record<string, ReactNode> = {
   SessionResumed: <TaskAltRounded />,
   ErrorOccurred: <ErrorOutlineRounded />,
 }
-const assetCardsDef: [string, string, ReactNode][] = [
-  ['material', '素材', <ImageRounded />],
-  ['knowledge', '知识', <PsychologyRounded />],
-  ['outline', '大纲', <DescriptionRounded />],
-  ['script', '脚本', <EditNoteRounded />],
-  ['scene', '场景', <VideoCameraBackRounded />],
-]
 const impactLabels: Record<string, string> = {
   scene: '画面', audio: '配音', subtitle: '字幕', timeline: '时间线', preview: '预览',
 }
@@ -159,74 +174,470 @@ const validationTone: Record<string, Tone> = {
 
 function StatusChip({ label, tone }: { label: string; tone: Tone }) {
   const style = toneStyles[tone]
-  return <Chip size="small" label={label} icon={<Box component="span" sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: style.color }} />} sx={{ bgcolor: style.background, color: style.color, border: `1px solid ${style.border}`, fontWeight: 700, fontSize: 11, '& .MuiChip-icon': { ml: 1, mr: -0.5 } }} />
+  return <Chip size="small" label={statusLabels[label] ?? label} icon={<Box component="span" sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: style.color }} />} sx={{ bgcolor: style.background, color: style.color, border: `1px solid ${style.border}`, fontWeight: 700, fontSize: 11, '& .MuiChip-icon': { ml: 1, mr: -0.5 } }} />
 }
 function SectionHeading({ eyebrow, title, detail, action }: { eyebrow: string; title: string; detail?: string; action?: ReactNode }) {
-  return <Stack direction="row" justifyContent="space-between" alignItems="flex-end" sx={{ mb: 2.5, gap: 2 }}><Box><Typography sx={{ color: '#6973c9', fontWeight: 800, letterSpacing: 1.3, fontSize: 11, textTransform: 'uppercase' }}>{eyebrow}</Typography><Typography variant="h5" sx={{ mt: .45, fontWeight: 800, letterSpacing: -.6 }}>{title}</Typography>{detail && <Typography variant="body2" color="text.secondary" sx={{ mt: .5 }}>{detail}</Typography>}</Box>{action}</Stack>
+  return <Stack direction="row" justifyContent="space-between" alignItems="flex-end" sx={{ mb: 2.5, gap: 2 }}><Box><Typography sx={{ color: '#6973c9', fontWeight: 800, letterSpacing: 1.3, fontSize: 11, textTransform: 'uppercase' }}>{eyebrow}</Typography><Typography variant="h5" sx={{ mt: .45, fontWeight: 800, letterSpacing: -.6, color: '#242938' }}>{title}</Typography>{detail && <Typography variant="body2" color="text.secondary" sx={{ mt: .5 }}>{detail}</Typography>}</Box>{action}</Stack>
 }
-function PreviewCanvas({ step = '001', compact = false }: { step?: string; compact?: boolean }) {
-  return <Box aria-label={`Step ${step} 只读预览`} sx={{ borderRadius: 3, bgcolor: '#171a2a', p: { xs: 1.5, md: 2.2 }, aspectRatio: compact ? '16/9' : '16/8.6', minHeight: compact ? undefined : 270, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', overflow: 'hidden', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.08)' }}><Box sx={{ position: 'absolute', width: '70%', height: '160%', background: 'radial-gradient(ellipse, rgba(95,109,220,.30), transparent 64%)', transform: 'rotate(-20deg)' }} /><Stack sx={{ position: 'relative', width: '82%', color: 'white' }} spacing={1}><Stack direction="row" spacing={1} alignItems="center"><Box sx={{ width: 25, height: 25, borderRadius: 1, bgcolor: '#7b86ee', display: 'grid', placeItems: 'center', fontSize: 13, fontWeight: 900 }}>C</Box><Typography sx={{ fontSize: 10, color: '#b9c0de', letterSpacing: 1.3 }}>CODENARRATOR / STEP {step}</Typography></Stack><Typography sx={{ fontSize: { xs: 17, md: 25 }, fontWeight: 800, maxWidth: 400, lineHeight: 1.25 }}>安全地使用<br /><Box component="span" sx={{ color: '#9da9ff' }}>Claude Code</Box></Typography><Box sx={{ width: '58%', height: 4, bgcolor: '#6d79e0', borderRadius: 3, mt: 1 }} /><Typography sx={{ fontSize: 10, color: '#9ca4c4', mt: 1 }}>权限模式 · 清晰 · 可控 · 高效</Typography></Stack><Typography sx={{ position: 'absolute', right: 16, bottom: 12, color: '#6e7694', fontSize: 10 }}>1080p PREVIEW</Typography></Box>
+function PreviewCanvas({ step = '001', compact = false, html = '', note = '', children }: { step?: string; compact?: boolean; html?: string; note?: string; children?: ReactNode }) {
+  const wrap = { borderRadius: 3, bgcolor: '#171a2a', p: { xs: 1.5, md: 2.2 }, aspectRatio: compact ? '16/9' : '16/8.6', minHeight: compact ? undefined : 270, position: 'relative', overflow: 'hidden', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.08)' } as const
+  if (html) return <Box aria-label={`Step ${step} 场景预览`} sx={{ ...wrap, '& img': { maxWidth: '100%', display: 'block' }, '& video': { maxWidth: '100%', display: 'block' } }} dangerouslySetInnerHTML={{ __html: html }} />
+  return <Box aria-label="场景空预览" sx={wrap}><Stack sx={{ position: 'relative', color: 'white', alignItems: 'center', textAlign: 'center', gap: 1.2, px: 2 }}>{children ?? <><Box sx={{ width: 44, height: 44, borderRadius: 2, bgcolor: 'rgba(95,109,220,.25)', color: '#9da9ff', display: 'grid', placeItems: 'center' }}><VideoCameraBackRounded /></Box><Typography sx={{ fontSize: 14, color: '#d4d9ee', fontWeight: 700 }}>{note || '暂无场景画面'}</Typography><Typography sx={{ fontSize: 11, color: '#8a92b0' }}>每个脚本步骤渲染一个场景；确认场景后这里显示真实画面。</Typography></>}</Stack></Box>
+}
+// 步意图预览：场景未生成（或不属于选中步）时画布的确定性投影（A-009 字段 + Matrix 场景类型）
+function StepIntentPreview({ step, note }: { step?: StepView; note?: string }) {
+  if (!step) return <><Box sx={{ width: 44, height: 44, borderRadius: 2, bgcolor: 'rgba(95,109,220,.25)', color: '#9da9ff', display: 'grid', placeItems: 'center' }}><VideoCameraBackRounded /></Box><Typography sx={{ fontSize: 14, color: '#d4d9ee', fontWeight: 700 }}>{note || '暂无选中步骤'}</Typography><Typography sx={{ fontSize: 11, color: '#8a92b0' }}>选中左侧步骤卡片查看该步的画面意图。</Typography></>
+  return <Box sx={{ width: '100%' }}><Stack direction="row" spacing={1} justifyContent="center" flexWrap="wrap" useFlexGap><Chip size="small" label={`场景 · ${sceneTypeLabels[step.scene_type] ?? step.scene_type}`} sx={{ bgcolor: 'rgba(95,109,220,.22)', color: '#9da9ff', fontWeight: 700, fontSize: 11 }} /><Chip size="small" label={`${step.duration_sec}s`} sx={{ bgcolor: 'rgba(255,255,255,.12)', color: '#d4d9ee', fontSize: 11 }} />{step.fact_refs.length > 0 && <Chip size="small" label={`依据 ${step.fact_refs.length} 条事实`} sx={{ bgcolor: 'rgba(255,255,255,.12)', color: '#d4d9ee', fontSize: 11 }} />}</Stack><Typography sx={{ mt: 1.4, fontSize: 15, color: '#fff', fontWeight: 800, lineHeight: 1.5 }}>{step.key_message || step.narration}</Typography>{step.visual_hint && <Typography sx={{ mt: .8, fontSize: 12.5, color: '#8a92b0', lineHeight: 1.6 }}>画面提示：{step.visual_hint}</Typography>}{note && <Typography sx={{ mt: 1.2, fontSize: 11, color: '#8a92b0' }}>{note}</Typography>}</Box>
 }
 const requestTone: Record<string, Tone> = { open: 'warning', resolved: 'success', skipped: 'neutral' }
 function MaterialRequestCard({ request, onUpload, onReference, onSkip }: { request: MaterialRequestView; onUpload: () => void; onReference: () => void; onSkip: () => void }) {
   const open = request.status === 'open'
-  return <Card variant="outlined" sx={{ borderRadius: 3.5, borderColor: '#e7e9f1', boxShadow: '0 12px 34px rgba(50,58,110,.05)' }}><CardContent sx={{ p: { xs: 2.2, md: 3 }, '&:last-child': { pb: { xs: 2.2, md: 3 } } }}><Stack direction={{ xs: 'column', sm: 'row' }} spacing={2.2} alignItems={{ sm: 'center' }}><Box sx={{ width: 48, height: 48, borderRadius: 2.5, display: 'grid', placeItems: 'center', bgcolor: '#fff6e5', color: '#c67d1b', flexShrink: 0 }}><AddPhotoAlternateRounded /></Box><Box sx={{ flex: 1 }}><Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap"><Typography sx={{ fontWeight: 800 }}>需要素材：{request.description}</Typography><StatusChip label={request.status} tone={requestTone[request.status] ?? 'neutral'} /></Stack><Typography variant="body2" color="text.secondary" sx={{ mt: .7 }}>目标：Scene {request.target?.step_id ?? '?'} · {request.type}</Typography>{request.annotation && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>已补充：{request.annotation}</Typography>}</Box><Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap><Button size="small" variant="contained" startIcon={<AddPhotoAlternateRounded />} onClick={onUpload} disabled={!open} sx={{ bgcolor: '#626ed1' }}>上传</Button><Button size="small" variant="outlined" startIcon={<AutoAwesomeRounded />} onClick={onReference} disabled={!open} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>提供示意</Button><Button size="small" color="inherit" onClick={onSkip} disabled={!open} sx={{ color: '#9299a8' }}>跳过</Button></Stack></Stack></CardContent></Card>
+  return <Card variant="outlined" sx={{ borderRadius: 3.5, borderColor: '#e7e9f1', boxShadow: '0 12px 34px rgba(50,58,110,.05)' }}><CardContent sx={{ p: { xs: 2.2, md: 3 }, '&:last-child': { pb: { xs: 2.2, md: 3 } } }}><Stack direction={{ xs: 'column', sm: 'row' }} spacing={2.2} alignItems={{ sm: 'center' }}><Box sx={{ width: 48, height: 48, borderRadius: 2.5, display: 'grid', placeItems: 'center', bgcolor: '#fff6e5', color: '#c67d1b', flexShrink: 0 }}><AddPhotoAlternateRounded /></Box><Box sx={{ flex: 1 }}><Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap"><Typography sx={{ fontWeight: 800 }}>需要素材：{request.description}</Typography><StatusChip label={request.status} tone={requestTone[request.status] ?? 'neutral'} /></Stack><Typography variant="body2" color="text.secondary" sx={{ mt: .7 }}>目标：Scene {request.target?.step_id ?? '?'} · {assetTypeLabels[request.type] ?? request.type}</Typography>{request.annotation && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>已补充：{request.annotation}</Typography>}</Box><Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap><Button size="small" variant="contained" startIcon={<AddPhotoAlternateRounded />} onClick={onUpload} disabled={!open} sx={{ bgcolor: '#626ed1' }}>上传</Button><Button size="small" variant="outlined" startIcon={<AutoAwesomeRounded />} onClick={onReference} disabled={!open} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>提供示意</Button><Button size="small" color="inherit" onClick={onSkip} disabled={!open} sx={{ color: '#9299a8' }}>跳过</Button></Stack></Stack></CardContent></Card>
 }
-function ProposalCard({ proposal, onAccept, onReject }: { proposal: ProposalView; onAccept: () => void; onReject: () => void }) {
-  const payload = proposal.payload as { version_label?: string; strategy?: string; note?: string; outline?: { title?: string; chapters?: { title: string }[] } } | null
-  return <Card variant="outlined" sx={{ borderRadius: 3.5, borderColor: '#e7e9f1', boxShadow: '0 12px 34px rgba(50,58,110,.05)' }}><CardContent sx={{ p: { xs: 2.2, md: 3 }, '&:last-child': { pb: { xs: 2.2, md: 3 } } }}><Stack direction={{ xs: 'column', sm: 'row' }} spacing={2.2} alignItems={{ sm: 'center' }}><Box sx={{ width: 48, height: 48, borderRadius: 2.5, display: 'grid', placeItems: 'center', bgcolor: '#eef0ff', color: '#6973d3', flexShrink: 0 }}><DescriptionRounded /></Box><Box sx={{ flex: 1 }}><Stack direction="row" spacing={1} alignItems="center"><Typography sx={{ fontWeight: 800 }}>大纲 Proposal · {payload?.version_label ?? proposal.proposal_id}</Typography><StatusChip label={proposal.status} tone="info" /></Stack><Typography variant="body2" color="text.secondary" sx={{ mt: .7 }}>策略：{payload?.strategy ?? '—'} · 全片结构影响 · 预计 5 分钟</Typography>{payload?.note && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>{payload.note}</Typography>}{payload?.outline?.chapters?.map((ch) => <Typography key={ch.title} variant="caption" color="text.secondary" sx={{ display: 'block', mt: .4 }}>· {ch.title}</Typography>)}</Box><Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap><Button size="small" variant="contained" startIcon={<CheckRounded />} onClick={onAccept} sx={{ bgcolor: '#626ed1' }}>采用</Button><Button size="small" variant="outlined" startIcon={<CloseRounded />} onClick={onReject} sx={{ borderColor: '#e1e3eb', color: '#737b8e' }}>拒绝</Button></Stack></Stack></CardContent></Card>
+// ── 大纲版式预制卡（2026-08-04 裁决：选版式 → 生成 1 版；无默认必须选）──
+type OutlineView = { title: string; total_duration_sec: number; hook: string; contrarian: string; chapters: { title: string; purpose: string; duration_sec: number; fact_refs: string[] }[] }
+const OUTLINE_STYLES = [
+  { key: '由浅入深', icon: <MenuBookRounded />, desc: '按概念复杂度递进，先基础后进阶', fit: '适合系统教学 · 入门教程', skeleton: '基础概念 → 核心用法 → 收束' },
+  { key: '按场景', icon: <LayersRounded />, desc: '按真实使用场景组织章节，贴近任务', fit: '适合实操指南 · 怎么用', skeleton: '场景一 → 场景二 → 收束' },
+  { key: '按痛点', icon: <ErrorOutlineRounded />, desc: '按常见问题组织，先解决最痛的', fit: '适合避坑 · 排查', skeleton: '常见坑 → 避坑指南 → 收束' },
+]
+function OutlineContent({ outline }: { outline: OutlineView }) {
+  return <Stack spacing={1.4}>
+    {outline.hook && <Paper variant="outlined" sx={{ p: 1.6, borderRadius: 2.5, borderColor: '#dfe3ff', bgcolor: '#f7f8ff' }}><Typography variant="caption" sx={{ color: '#6973d3', fontWeight: 800 }}>开场钩子</Typography><Typography variant="body2" sx={{ mt: .4, color: '#4d5468', lineHeight: 1.55 }}>{outline.hook}</Typography></Paper>}
+    {outline.contrarian && <Paper variant="outlined" sx={{ p: 1.6, borderRadius: 2.5, borderColor: '#eadff5', bgcolor: '#fbf7fe' }}><Typography variant="caption" sx={{ color: '#7a4a9e', fontWeight: 800 }}>反直觉点</Typography><Typography variant="body2" sx={{ mt: .4, color: '#4d5468', lineHeight: 1.55 }}>{outline.contrarian}</Typography></Paper>}
+    <Paper variant="outlined" sx={{ borderRadius: 2.5, borderColor: '#e9ebf2', overflow: 'hidden' }}>{outline.chapters.map((ch, i) => <Stack key={`${ch.title}-${i}`} direction="row" spacing={1.4} alignItems="flex-start" sx={{ px: 1.8, py: 1.3, borderTop: i ? '1px solid #eef0f5' : 'none' }}><Box sx={{ width: 24, height: 24, borderRadius: 1.2, bgcolor: '#eef0ff', color: '#6973d3', display: 'grid', placeItems: 'center', fontSize: 11.5, fontWeight: 800, flexShrink: 0 }}>{i + 1}</Box><Box sx={{ flex: 1, minWidth: 0 }}><Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap"><Typography sx={{ fontSize: 13, fontWeight: 800 }}>{ch.title}</Typography>{ch.duration_sec > 0 && <Chip size="small" label={`${ch.duration_sec}s`} sx={{ height: 18, fontSize: 10.5, bgcolor: '#f3f5f8', color: '#6b7280' }} />}{ch.fact_refs.length > 0 && <Chip size="small" label={`依据 ${ch.fact_refs.length} 条事实`} sx={{ height: 18, fontSize: 10.5, bgcolor: '#eef0ff', color: '#6973d3' }} />}</Stack>{ch.purpose && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .4 }}>{ch.purpose}</Typography>}</Box></Stack>)}</Paper>
+  </Stack>
 }
 function StepCard({ step, selected, onSelect, onRevision, onApprove, pending }: { step: StepCardData; selected: boolean; onSelect: () => void; onRevision: () => void; onApprove: () => void; pending?: boolean }) {
-  return <Card variant="outlined" component="article" onClick={onSelect} sx={{ cursor: 'pointer', borderRadius: 3, borderColor: selected ? '#8c96ed' : '#e5e8f0', bgcolor: selected ? '#fafaff' : 'rgba(255,255,255,.78)', boxShadow: selected ? '0 8px 24px rgba(85,97,195,.10)' : 'none' }}><CardContent sx={{ p: 2.2, '&:last-child': { pb: 2.2 } }}><Stack direction="row" justifyContent="space-between" alignItems="flex-start"><Stack direction="row" spacing={1.2} alignItems="center"><Box sx={{ width: 32, height: 32, borderRadius: 1.8, bgcolor: toneStyles[step.tone].background, color: toneStyles[step.tone].color, display: 'grid', placeItems: 'center' }}>{step.icon}</Box><Box><Typography sx={{ fontWeight: 800, fontSize: 14 }}>Step {step.id}</Typography><Typography variant="caption" color="text.secondary">{step.type} · {step.duration} · narration / visual intent</Typography></Box></Stack><Stack direction="row" spacing={1} alignItems="center">{pending && <StatusChip label="待确认修订" tone="warning" />}<StatusChip label={step.status} tone={step.tone} /></Stack></Stack><Typography variant="body2" sx={{ mt: 2, lineHeight: 1.7, color: '#51596c' }}>“{step.copy}”</Typography><Typography variant="caption" color="text.secondary">Visual intent：安全配置界面与清晰提示层</Typography><Stack direction="row" spacing={1} sx={{ mt: 2 }}><Button size="small" startIcon={<EditNoteRounded />} onClick={(event) => { event.stopPropagation(); onRevision() }} sx={{ color: '#626ed1', px: 0 }}>Request Revision</Button><Button size="small" startIcon={<CheckRounded />} onClick={(event) => { event.stopPropagation(); onApprove() }} sx={{ color: '#16845b', px: 0 }}>Approve</Button></Stack></CardContent></Card>
+  return <Card variant="outlined" component="article" onClick={onSelect} sx={{ cursor: 'pointer', borderRadius: 3, borderColor: selected ? '#8c96ed' : '#e5e8f0', bgcolor: selected ? '#fafaff' : 'rgba(255,255,255,.78)', boxShadow: selected ? '0 8px 24px rgba(85,97,195,.10)' : 'none' }}><CardContent sx={{ p: 2.2, '&:last-child': { pb: 2.2 } }}><Stack direction="row" justifyContent="space-between" alignItems="flex-start"><Stack direction="row" spacing={1.2} alignItems="center"><Box sx={{ width: 32, height: 32, borderRadius: 1.8, bgcolor: toneStyles[step.tone].background, color: toneStyles[step.tone].color, display: 'grid', placeItems: 'center' }}>{step.icon}</Box><Box><Typography sx={{ fontWeight: 800, fontSize: 14 }}>Step {step.id}</Typography><Typography variant="caption" color="text.secondary">{step.type} · {step.duration} · {sceneTypeLabels[step.sceneType] ?? step.sceneType} 场景</Typography></Box></Stack><Stack direction="row" spacing={1} alignItems="center">{pending && <StatusChip label="待确认修订" tone="warning" />}{step.factCount > 0 && <Chip size="small" label={`依据 ${step.factCount} 条事实`} sx={{ height: 18, fontSize: 10.5, bgcolor: '#eef0ff', color: '#6973d3' }} />}<StatusChip label={step.status} tone={step.tone} /></Stack></Stack><Typography variant="caption" sx={{ display: 'block', mt: 1.6, color: '#6973d3', fontWeight: 800, fontSize: 11, letterSpacing: .5 }}>视觉意图</Typography><Typography variant="body2" sx={{ lineHeight: 1.6, color: '#4d5468', fontSize: 13 }}>{step.keyMessage || '—'}</Typography>{step.visualHint && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .6 }}>画面：{step.visualHint}</Typography>}<Typography variant="body2" sx={{ mt: 1.6, lineHeight: 1.7, color: '#51596c' }}>“{step.copy}”</Typography><Stack direction="row" spacing={1} sx={{ mt: 2 }}><Button size="small" startIcon={<EditNoteRounded />} onClick={(event) => { event.stopPropagation(); onRevision() }} sx={{ color: '#626ed1', px: 0 }}>请求修订</Button><Button size="small" startIcon={<CheckRounded />} onClick={(event) => { event.stopPropagation(); onApprove() }} sx={{ color: '#16845b', px: 0 }}>批准</Button></Stack></CardContent></Card>
 }
 function ChangePreviewPanel({ stepId, onCancel, onConfirm, onRegenerate, impact = impactSet, payload, validation, warning }: { stepId: string; onCancel: () => void; onConfirm: () => void; onRegenerate: () => void; impact?: string[]; payload?: { old_value: string; new_value: string } | null; validation?: RevisionValidation; warning?: string }) {
-  return <Paper variant="outlined" sx={{ mt: 2, p: 2, borderRadius: 2.5, bgcolor: '#fafaff', borderColor: '#dfe3ff' }}><Typography sx={{ fontWeight: 800, fontSize: 14 }}>Change Preview · Step {stepId}</Typography><Typography variant="caption" color="text.secondary">只读影响范围投影，确认后才提交 Revision Proposal 并应用（禁止直接替换当前版本）。</Typography>{payload && <Box sx={{ mt: 1.6, p: 1.4, borderRadius: 2, bgcolor: '#fff', border: '1px solid #e4e7f1' }}><Typography variant="caption" color="text.secondary">narration 候选（old → new）</Typography><Typography variant="body2" sx={{ mt: .6, color: '#8b93a5', textDecoration: 'line-through' }}>{payload.old_value}</Typography><Typography variant="body2" sx={{ mt: .8, color: '#242938', fontWeight: 700 }}>{payload.new_value}</Typography></Box>}{warning && <Alert severity="info" sx={{ mt: 1.2, borderRadius: 2 }}>{warning}</Alert>}{validation && <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1.2 }}>{Object.entries(validation).map(([key, value]) => <StatusChip key={key} label={`${validationLabels[key] ?? key} ${validationResult[value] ?? value}`} tone={validationTone[value] ?? 'neutral'} />)}</Stack>}<Typography sx={{ fontWeight: 800, fontSize: 13, mt: 2 }}>影响范围</Typography><Stack spacing={.7} sx={{ mt: .7 }}>{impact.map((item) => <Stack direction="row" spacing={1} alignItems="center" key={item}><CheckCircleRounded sx={{ fontSize: 16, color: '#6973d3' }} /><Typography variant="body2">{item}</Typography></Stack>)}</Stack><Stack direction="row" justifyContent="flex-end" spacing={1} sx={{ mt: 1.5 }}><Button size="small" onClick={onRegenerate}>重新生成候选</Button><Button size="small" onClick={onCancel}>取消</Button><Button size="small" variant="contained" onClick={onConfirm} sx={{ bgcolor: '#626ed1' }}>确认提交修订</Button></Stack></Paper>
+  return <Paper variant="outlined" sx={{ mt: 2, p: 2, borderRadius: 2.5, bgcolor: '#fafaff', borderColor: '#dfe3ff' }}><Typography sx={{ fontWeight: 800, fontSize: 14 }}>变更预览 · Step {stepId}</Typography><Typography variant="caption" color="text.secondary">只读影响范围投影，确认后才提交修订提案并应用（禁止直接替换当前版本）。</Typography>{payload && <Box sx={{ mt: 1.6, p: 1.4, borderRadius: 2, bgcolor: '#fff', border: '1px solid #e4e7f1' }}><Typography variant="caption" color="text.secondary">旁白候选（旧 → 新）</Typography><Typography variant="body2" sx={{ mt: .6, color: '#8b93a5', textDecoration: 'line-through' }}>{payload.old_value}</Typography><Typography variant="body2" sx={{ mt: .8, color: '#242938', fontWeight: 700 }}>{payload.new_value}</Typography></Box>}{warning && <Alert severity="info" sx={{ mt: 1.2, borderRadius: 2 }}>{warning}</Alert>}{validation && <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1.2 }}>{Object.entries(validation).map(([key, value]) => <StatusChip key={key} label={`${validationLabels[key] ?? key} ${validationResult[value] ?? value}`} tone={validationTone[value] ?? 'neutral'} />)}</Stack>}<Typography sx={{ fontWeight: 800, fontSize: 13, mt: 2 }}>影响范围</Typography><Stack spacing={.7} sx={{ mt: .7 }}>{impact.map((item) => <Stack direction="row" spacing={1} alignItems="center" key={item}><CheckCircleRounded sx={{ fontSize: 16, color: '#6973d3' }} /><Typography variant="body2">{item}</Typography></Stack>)}</Stack><Stack direction="row" justifyContent="flex-end" spacing={1} sx={{ mt: 1.5 }}><Button size="small" onClick={onRegenerate}>重新生成候选</Button><Button size="small" onClick={onCancel}>取消</Button><Button size="small" variant="contained" onClick={onConfirm} sx={{ bgcolor: '#626ed1' }}>确认提交修订</Button></Stack></Paper>
 }
 function ActivityStream({ activities }: { activities: Event[] }) {
-  return <Box component="aside" aria-label="ActivityStream" sx={{ height: '100%', bgcolor: 'rgba(255,255,255,.62)', borderLeft: { md: '1px solid #e8eaf1' }, p: { xs: 2, md: 2.3 } }}><Stack direction="row" justifyContent="space-between" alignItems="center"><Stack direction="row" spacing={1} alignItems="center"><Box sx={{ width: 30, height: 30, borderRadius: 1.8, bgcolor: '#eef0ff', color: '#626ed1', display: 'grid', placeItems: 'center' }}><GraphicEqRounded sx={{ fontSize: 17 }} /></Box><Box><Typography sx={{ fontSize: 14, fontWeight: 800 }}>ActivityStream</Typography><Typography variant="caption" color="text.secondary">System Observation Plane</Typography></Box></Stack><Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: '#4bc48b', boxShadow: '0 0 0 4px #e8f8f0' }} /></Stack><Divider sx={{ my: 2.4 }} /><Typography sx={{ fontSize: 11, color: '#969eae', fontWeight: 800, letterSpacing: 1, mb: 1.5 }}>EXECUTION EVENTS</Typography><Stack spacing={2.1}>{activities.map((event, index) => <Stack direction="row" spacing={1.2} key={`${event.time}-${index}`}><Box sx={{ width: 27, height: 27, borderRadius: 1.5, bgcolor: index === 0 ? '#eef0ff' : '#f4f5f8', color: index === 0 ? '#626ed1' : '#7d8799', display: 'grid', placeItems: 'center', flexShrink: 0, '& svg': { fontSize: 16 } }}>{event.icon}</Box><Box><Typography sx={{ fontSize: 12.5, lineHeight: 1.45, fontWeight: index === 0 ? 700 : 500 }}>{event.message}</Typography><Typography variant="caption" color="text.secondary">{event.time}</Typography></Box></Stack>)}</Stack><Box sx={{ mt: 4, p: 1.5, borderRadius: 2.5, bgcolor: '#f7f8fc' }}><Stack direction="row" spacing={1} alignItems="flex-start"><SmartToyRounded sx={{ color: '#777fdb', fontSize: 18, mt: .2 }} /><Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1.5 }}>只记录系统事件，不承载对话或 Agent thought。</Typography></Stack></Box></Box>
+  return <Box component="aside" aria-label="活动流" sx={{ width: { xs: 240, md: 282 }, flexShrink: 0, overflowY: 'auto', bgcolor: 'rgba(255,255,255,.62)', borderLeft: { md: '1px solid #e8eaf1' }, p: { xs: 2, md: 2.3 } }}><Stack direction="row" justifyContent="space-between" alignItems="center"><Stack direction="row" spacing={1} alignItems="center"><Box sx={{ width: 30, height: 30, borderRadius: 1.8, bgcolor: '#eef0ff', color: '#626ed1', display: 'grid', placeItems: 'center' }}><GraphicEqRounded sx={{ fontSize: 17 }} /></Box><Box><Typography sx={{ fontSize: 14, fontWeight: 800 }}>活动流</Typography><Typography variant="caption" color="text.secondary">系统观察平面</Typography></Box></Stack><Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: '#4bc48b', boxShadow: '0 0 0 4px #e8f8f0' }} /></Stack><Divider sx={{ my: 2.4 }} /><Typography sx={{ fontSize: 11, color: '#969eae', fontWeight: 800, letterSpacing: 1, mb: 1.5 }}>执行事件</Typography><Stack spacing={2.1}>{activities.map((event, index) => <Stack direction="row" spacing={1.2} key={`${event.time}-${index}`}><Box sx={{ width: 27, height: 27, borderRadius: 1.5, bgcolor: index === 0 ? '#eef0ff' : '#f4f5f8', color: index === 0 ? '#626ed1' : '#7d8799', display: 'grid', placeItems: 'center', flexShrink: 0, '& svg': { fontSize: 16 } }}>{event.icon}</Box><Box><Typography sx={{ fontSize: 12.5, lineHeight: 1.45, fontWeight: index === 0 ? 700 : 500 }}>{event.message}</Typography><Typography variant="caption" color="text.secondary">{event.time}</Typography></Box></Stack>)}</Stack><Box sx={{ mt: 4, p: 1.5, borderRadius: 2.5, bgcolor: '#f7f8fc' }}><Stack direction="row" spacing={1} alignItems="flex-start"><SmartToyRounded sx={{ color: '#777fdb', fontSize: 18, mt: .2 }} /><Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1.5 }}>只记录系统事件，不承载对话或 Agent 思考。</Typography></Stack></Box></Box>
 }
 
-function Overview({ emit, proj, onPickUpload, onReference, onSkipMaterial, onAcceptOutline, onRejectOutline, onProposeOutline }: { emit: (message: string, icon?: ReactNode) => void; proj: Projection | null; onPickUpload: (requestId: string) => void; onReference: (requestId: string) => void; onSkipMaterial: (requestId: string) => void; onAcceptOutline: (proposalId: string) => void; onRejectOutline: (proposalId: string) => void; onProposeOutline: () => void }) {
-  const fallbackAssets = [
-    { title: '素材', status: 'requested', detail: '5 项资产', tone: 'warning' as Tone, icon: <ImageRounded /> },
-    { title: '知识', status: 'ready', detail: '摘要已提取', tone: 'success' as Tone, icon: <PsychologyRounded /> },
-    { title: '大纲', status: 'proposal', detail: '3 个候选', tone: 'warning' as Tone, icon: <DescriptionRounded /> },
-    { title: '脚本', status: 'generating', detail: '预计 2 分钟', tone: 'info' as Tone, icon: <EditNoteRounded /> },
-    { title: '场景', status: 'draft', detail: '等待开始', tone: 'neutral' as Tone, icon: <VideoCameraBackRounded /> },
-  ]
-  const fallbackRequests: MaterialRequestView[] = [{
-    request_id: 'mr_demo', asset_id: 'demo',
-    target: { artifact_id: 'script', step_id: 'n_003' },
-    type: 'visual_reference', description: 'Claude Code 设置页面截图',
-    status: 'open', annotation: '',
-  }]
-  const requests = proj && proj.material_requests.length ? proj.material_requests : fallbackRequests
+function Overview({ emit, proj, busy, onNavigate, onPickUpload, onReference, onSkipMaterial, onAcceptOutline, onRejectOutline, onProposeOutline, onAddMaterial, onReviewFact, onRemoveMaterial, onRetryExtraction, onGenerateScript, onGenerateScene, onProposeFinalize }: { emit: (message: string, icon?: ReactNode) => void; proj: Projection | null; busy: string | null; onNavigate: (view: View) => void; onPickUpload: (requestId: string) => void; onReference: (requestId: string) => void; onSkipMaterial: (requestId: string) => void; onAcceptOutline: (proposalId: string) => void; onRejectOutline: (proposalId: string) => void; onProposeOutline: (strategy: string) => void; onAddMaterial: () => void; onReviewFact: (factId: string, excluded: boolean) => void; onRemoveMaterial: (materialId: string) => void; onRetryExtraction: (materialId: string) => void; onGenerateScript: () => void; onGenerateScene: () => void; onProposeFinalize: () => void }) {
+  const [active, setActive] = useState<string>('material')
+  const [showHistory, setShowHistory] = useState(false)
+  const requests = proj?.material_requests ?? []
   const creationProposals = (proj?.pending_proposals ?? []).filter((p) => p.type === 'creation' && p.target?.artifact_id === 'outline')
-  const assetCards = proj && proj.assets.length
-    ? assetCardsDef.map(([aid, title, icon]) => {
-        const a = proj.assets.find(x => x.artifact_id === aid)
-        if (!a) return null
-        const tone: Tone = a.stale ? 'warning' : a.status === 'approved' ? 'purple' : 'neutral'
-        return { title, status: a.stale ? 'stale' : a.status, detail: `v${a.version}`, tone, icon }
-      }).filter((x): x is NonNullable<typeof x> => x !== null)
-    : fallbackAssets
-  return <Box><SectionHeading eyebrow="Project pulse · 01" title="创作状态地图" detail="项目上下文中的事项入口，不表示固定流水线。" action={<Button variant="outlined" onClick={() => emit('项目设置已打开', <TaskAltRounded />)} sx={{ borderColor: '#e0e3ec', color: '#5c6477' }}>项目设置</Button>} /><Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.4} sx={{ overflowX: { sm: 'auto' }, pb: 1 }}>{assetCards.map(({ title, status, detail, tone, icon }) => <Card key={title} variant="outlined" sx={{ minWidth: 150, flex: 1, borderColor: '#e6e9f1', borderRadius: 3, bgcolor: 'rgba(255,255,255,.82)' }}><CardContent sx={{ p: 2.1, '&:last-child': { pb: 2.1 } }}><Box sx={{ color: toneStyles[tone].color }}>{icon}</Box><Typography sx={{ fontWeight: 800, mt: 1.4, fontSize: 14 }}>{title}</Typography><Typography sx={{ color: toneStyles[tone].color, fontSize: 12, fontWeight: 700, mt: .55 }}>{status}</Typography><Typography variant="caption" color="text.secondary">{detail}</Typography>{title === '脚本' && <LinearProgress variant="determinate" value={80} sx={{ mt: 1, height: 5, borderRadius: 4 }} />}{title === '脚本' && proj?.quality && <Typography sx={{ fontSize: 11, fontWeight: 700, mt: 1, color: proj.quality.warning_count > 0 ? '#b56b11' : '#16845b' }}>{proj.quality.warning_count > 0 ? `⚠ ${proj.quality.warning_count} warnings` : 'Quality checked'}</Typography>}</CardContent></Card>)}</Stack><Paper variant="outlined" sx={{ mt: 2, p: 2, borderRadius: 3, bgcolor: 'rgba(255,255,255,.7)' }}><Stack direction="row" spacing={1.2} alignItems="center"><PsychologyRounded sx={{ color: '#8b5cf6' }} /><Box><Typography sx={{ fontWeight: 800 }}>知识摘要</Typography><Typography variant="body2" color="text.secondary">已从项目素材提取 3 个主题：权限模式、安全边界、工具调用确认。</Typography></Box></Stack></Paper><Divider sx={{ my: 4 }} /><SectionHeading eyebrow="Your decisions · 02" title="待处理事项" detail="确认动作会形成对应 Workflow 意图。" /><Stack spacing={1.8}>{requests.map((request) => <MaterialRequestCard key={request.request_id} request={request} onUpload={() => onPickUpload(request.request_id)} onReference={() => onReference(request.request_id)} onSkip={() => onSkipMaterial(request.request_id)} />)}{creationProposals.length === 0 && proj && proj.assets.some((a) => a.artifact_id === 'knowledge') && <Paper variant="outlined" sx={{ p: 2.2, borderRadius: 3, bgcolor: 'rgba(255,255,255,.7)' }}><Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} justifyContent="space-between" alignItems={{ sm: 'center' }}><Box><Typography sx={{ fontWeight: 800 }}>大纲候选</Typography><Typography variant="caption" color="text.secondary">基于知识摘要生成 3 版大纲提案（Creation Proposal）</Typography></Box><Button size="small" variant="contained" startIcon={<DescriptionRounded />} onClick={onProposeOutline} sx={{ bgcolor: '#626ed1' }}>生成大纲候选</Button></Stack></Paper>}{creationProposals.map((proposal) => <ProposalCard key={proposal.proposal_id} proposal={proposal} onAccept={() => onAcceptOutline(proposal.proposal_id)} onReject={() => onRejectOutline(proposal.proposal_id)} />)}</Stack><Divider sx={{ my: 4 }} /><SectionHeading eyebrow="Decision History · 03" title="决策记录" detail="C-035 provenance ledger——解释每个已接受决策的来源（可查可收回）。" /><Stack spacing={1.2}>{proj?.review_queue?.decision_history.length ? proj.review_queue.decision_history.map((d) => <Paper key={d.id} variant="outlined" sx={{ px: 2, py: 1.4, borderRadius: 2.5, borderColor: '#e5e8f0' }}><Stack direction="row" justifyContent="space-between" alignItems="center"><Box><Typography sx={{ fontSize: 12.5, fontWeight: 700 }}>{d.proposal}<Box component="span" sx={{ ml: 1.5, fontWeight: 400, color: '#8a91a0' }}>{d.action}</Box></Typography><Typography variant="caption" color="text.secondary">来源：{d.origin === 'human' ? '人工确认' : d.origin === 'system_default' ? '系统默认' : d.origin} · {new Date(d.ts * 1000).toLocaleTimeString()}</Typography></Box></Stack></Paper>) : <Typography variant="body2" color="text.secondary">暂无已接受决策记录。</Typography>}</Stack></Box>
+  const asset = (aid: string) => proj?.assets.find(a => a.artifact_id === aid)
+  const fresh = (aid: string) => { const a = asset(aid); return !!a && !a.stale }
+  // 旅程节点状态：done（已完成）/ redo（需重做）/ missing（缺失或失效）——当前 = 第一个非 done
+  const audioAssets = proj?.assets.filter((a) => a.artifact_id.startsWith('audio_')) ?? []
+  const raw: Record<string, 'done' | 'redo' | 'missing'> = {
+    material: fresh('material') ? 'done' : 'missing',
+    knowledge: fresh('knowledge') ? 'done' : 'missing',
+    outline: asset('outline') ? (asset('outline')?.stale ? 'redo' : 'done') : 'missing',
+    script: asset('script') ? (asset('script')?.stale ? 'redo' : 'done') : 'missing',
+    scene: asset('scene') ? (asset('scene')?.stale ? 'redo' : 'done') : 'missing',
+    audio: audioAssets.length === 0 ? 'missing' : audioAssets.every((a) => a.stale) ? 'redo' : 'done',
+    final: asset('final') ? (asset('final')?.stale ? 'redo' : 'done') : 'missing',
+  }
+  const order = ['material', 'knowledge', 'outline', 'script', 'scene', 'audio', 'final'] as const
+  const currentKey = order.find((k) => raw[k] !== 'done') ?? 'final'
+  useEffect(() => { setActive(currentKey) }, [currentKey])
+  const stateOf = (key: string): 'done' | 'redo' | 'current' | 'todo' =>
+    raw[key] === 'done' ? 'done' : raw[key] === 'redo' ? 'redo' : key === currentKey ? 'current' : 'todo'
+  const defs: { key: string; label: string; num: string; icon: ReactNode }[] = [
+    { key: 'material', label: '素材', num: '①', icon: <ImageRounded /> },
+    { key: 'knowledge', label: '知识', num: '②', icon: <PsychologyRounded /> },
+    { key: 'outline', label: '大纲', num: '③', icon: <DescriptionRounded /> },
+    { key: 'script', label: '脚本', num: '④', icon: <EditNoteRounded /> },
+    { key: 'scene', label: '画面', num: '⑤', icon: <VideoCameraBackRounded /> },
+    { key: 'audio', label: '配音', num: '⑥', icon: <GraphicEqRounded /> },
+    { key: 'final', label: '出片', num: '⑦', icon: <CheckCircleRounded /> },
+  ]
+  const stageTone: Record<string, { color: string; bg: string; ring: string; mark: ReactNode | null }> = {
+    done: { color: '#16845b', bg: '#eaf8f1', ring: '#cceedd', mark: <CheckRounded sx={{ fontSize: 13 }} /> },
+    redo: { color: '#b56b11', bg: '#fff7e8', ring: '#f7dfac', mark: <WarningAmberRounded sx={{ fontSize: 13 }} /> },
+    current: { color: '#4e5ac3', bg: '#eef0ff', ring: '#8c96ed', mark: null },
+    todo: { color: '#9aa1b1', bg: '#f3f5f8', ring: '#e3e7ee', mark: null },
+  }
+  const activeDef = defs.find((d) => d.key === active) ?? defs[0]
+  const activeState = stateOf(active)
+  const activeTone = stageTone[activeState]
+  const currentIndex = defs.findIndex((d) => d.key === currentKey)
+  const primaryAction = (key: string): { label: string; onClick: () => void; busyKey: string } | null => {
+    if (key === 'material') return { label: '添加素材', onClick: onAddMaterial, busyKey: '' }
+    if (key === 'outline') return null  // 版式卡承载生成（2026-08-04 裁决：选版式才生成）
+    if (key === 'script') return { label: busy === 'script' ? '生成中（LLM 约 10~30 秒）…' : '生成脚本', onClick: onGenerateScript, busyKey: 'script' }
+    if (key === 'scene') return { label: '去生成场景', onClick: onGenerateScene, busyKey: '' }
+    if (key === 'audio') return { label: '去生成配音', onClick: onGenerateScene, busyKey: '' }
+    if (key === 'final') return { label: busy === 'finalize' ? '导出中…' : '开始导出', onClick: onProposeFinalize, busyKey: 'finalize' }
+    return null
+  }
+  const action = primaryAction(active)
+  const activeCaption: Record<string, string> = {
+    material: '把文档/仓库 URL 交给工具，收进素材池（可多份累加，不覆盖）。',
+    knowledge: '素材收集时 LLM 提取的事实要点——可移除不相关事实，移除后大纲需重做。',
+    outline: '选择版式后生成 1 版章节结构，由你确认；不满意可换版式。',
+    script: '按大纲逐步生成口播旁白，可在「步骤审阅」逐段修订。',
+    scene: '每个脚本步骤渲染一个画面（场景）——AI 产候选，你确认。',
+    audio: '为每个步骤生成语音（Edge TTS 免费），可试听、重生成。',
+    final: '锁定素材、脚本、场景与媒体版本，导出最终讲解页（高风险，需二次确认）。',
+  }
+  const renderDetail = (key: string): ReactNode => {
+    if (key === 'material') return <Stack spacing={1}>{(proj?.materials ?? []).length === 0 ? <Typography variant="body2" color="text.secondary">尚未收集素材——添加后自动提取知识（LLM 约 10~30 秒）。</Typography> : (proj?.materials ?? []).map((m) => <Paper key={m.id || m.source + m.title} variant="outlined" sx={{ px: 1.6, py: 1.2, borderRadius: 2.5, borderColor: '#e9ebf2', bgcolor: '#fff' }}><Stack direction="row" spacing={1.2} alignItems="center"><Box sx={{ width: 26, height: 26, borderRadius: 1.5, bgcolor: '#eef0ff', color: '#6973d3', display: 'grid', placeItems: 'center', flexShrink: 0 }}><ImageRounded sx={{ fontSize: 14 }} /></Box><Box sx={{ minWidth: 0, flex: 1 }}><Typography sx={{ fontSize: 13.5, fontWeight: 700 }}>{m.title}</Typography><Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>来源：{m.source}{m.source_type ? ` · ${m.source_type}` : ''}</Typography>{m.extraction === 'failed' ? <Stack direction="row" spacing={.6} alignItems="center" sx={{ mt: .5 }}><ErrorOutlineRounded sx={{ fontSize: 13, color: '#c05a63' }} /><Tooltip title={m.extraction_error || 'LLM 提取失败'}><Typography variant="caption" sx={{ fontSize: 11, color: '#c05a63', fontWeight: 700, cursor: 'help' }}>提取失败</Typography></Tooltip><Button size="small" onClick={() => onRetryExtraction(m.id)} sx={{ minWidth: 0, px: .6, fontSize: 11, color: '#626ed1', fontWeight: 700 }}>重试</Button></Stack> : m.extraction === 'pending' ? <Stack direction="row" spacing={.6} alignItems="center" sx={{ mt: .5 }}><CircularProgress size={10} sx={{ color: '#626ed1' }} /><Typography variant="caption" sx={{ fontSize: 11, color: '#626ed1', fontWeight: 700 }}>正在提取知识…</Typography></Stack> : <Stack direction="row" spacing={.6} alignItems="center" sx={{ mt: .5 }}><CheckCircleRounded sx={{ fontSize: 13, color: '#16845b' }} /><Typography variant="caption" sx={{ fontSize: 11, color: '#16845b', fontWeight: 700 }}>已提取</Typography></Stack>}</Box>{m.id && <Tooltip title="删除素材（分情况确认）"><IconButton size="small" onClick={() => onRemoveMaterial(m.id)} sx={{ color: '#b9becb', '&:hover': { color: '#c05a63', bgcolor: '#fdf0f0' }, flexShrink: 0 }}><DeleteOutlineRounded sx={{ fontSize: 17 }} /></IconButton></Tooltip>}</Stack></Paper>)}</Stack>
+    if (key === 'knowledge') return <Stack spacing={.8}>{proj?.knowledge_extracting ? <Paper variant="outlined" sx={{ px: 1.6, py: 1.2, borderRadius: 2.5, borderColor: '#e2e5f5', bgcolor: '#f7f8ff' }}><Stack direction="row" spacing={1.2} alignItems="center"><CircularProgress size={16} sx={{ color: '#626ed1' }} /><Typography variant="body2" sx={{ fontSize: 12.5, color: '#4d5468' }}>正在提取知识（LLM 约 10~30 秒）…新事实提取完成后自动出现。</Typography></Stack></Paper> : null}{(proj?.knowledge_facts ?? []).map((f) => <Paper key={f.id} variant="outlined" sx={{ px: 1.6, py: 1.2, borderRadius: 2.5, borderColor: f.excluded ? '#eee9e3' : '#e9ebf2', bgcolor: f.excluded ? '#faf8f5' : '#fff' }}><Stack direction="row" spacing={1} alignItems="flex-start"><Typography variant="body2" sx={{ fontSize: 12.5, color: f.excluded ? '#9aa1b1' : '#4d5468', flex: 1, textDecoration: f.excluded ? 'line-through' : 'none', lineHeight: 1.5 }}>{f.statement}</Typography><Button size="small" onClick={() => onReviewFact(f.id, !f.excluded)} sx={{ flexShrink: 0, px: .8, minWidth: 0, fontSize: 11.5, color: f.excluded ? '#9299a8' : '#c05a63', fontWeight: 700 }}>{f.excluded ? '恢复' : '移除'}</Button></Stack><Typography variant="caption" sx={{ display: 'block', mt: .4, color: '#8a91a0', fontSize: 11, lineHeight: 1.5 }}>出处：{f.source_ref || '—'}{f.material_title ? ` · 来自素材《${f.material_title}》` : ''}</Typography></Paper>)}{(proj?.knowledge_facts ?? []).length === 0 && !proj?.knowledge_extracting && <Typography variant="body2" color="text.secondary">收集素材后自动提取事实要点。</Typography>}</Stack>
+    if (key === 'outline') return creationProposals.length
+      ? (() => {
+          const p = creationProposals[0]
+          const payload = p.payload as { version_label?: string; strategy?: string; fallback?: boolean; hook?: string; contrarian?: string; outline?: OutlineView } | null
+          const oc = payload?.outline
+          return <Paper variant="outlined" sx={{ p: 2.2, borderRadius: 3, borderColor: '#e7e9f1', boxShadow: '0 12px 34px rgba(50,58,110,.05)' }}>
+            <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={1.2}>
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                <Typography sx={{ fontWeight: 800 }}>大纲提案 · {payload?.version_label ?? p.proposal_id}</Typography>
+                <StatusChip label={p.status} tone="info" />
+                {payload?.strategy && <Chip size="small" label={`版式：${payload.strategy}`} sx={{ bgcolor: '#eef0ff', color: '#6973d3', fontWeight: 700, fontSize: 10.5 }} />}
+                {payload?.fallback && <Chip size="small" label="降级模板" sx={{ bgcolor: '#fff3e6', color: '#b56b11', fontWeight: 700, fontSize: 10.5 }} />}
+              </Stack>
+              <Stack direction="row" spacing={1} flexShrink={0}>
+                <Button size="small" variant="outlined" startIcon={<CloseRounded />} onClick={() => onRejectOutline(p.proposal_id)} sx={{ borderColor: '#e1e3eb', color: '#737b8e' }}>换版式</Button>
+                <Button size="small" variant="contained" startIcon={<CheckRounded />} onClick={() => onAcceptOutline(p.proposal_id)} sx={{ bgcolor: '#626ed1' }}>采用</Button>
+              </Stack>
+            </Stack>
+            {oc && <Box sx={{ mt: 2 }}><OutlineContent outline={{ title: oc.title ?? '', hook: payload?.hook ?? '', contrarian: payload?.contrarian ?? '', chapters: oc.chapters ?? [] }} /></Box>}
+          </Paper>
+        })()
+      : proj?.outline && !asset('outline')?.stale
+        ? <Paper variant="outlined" sx={{ p: 2.2, borderRadius: 3, borderColor: '#e7e9f1', boxShadow: '0 12px 34px rgba(50,58,110,.05)' }}>
+            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap"><Typography sx={{ fontWeight: 800 }}>大纲定稿 · {proj.outline.title}</Typography><Chip size="small" label="已定稿" sx={{ bgcolor: '#eaf8f1', color: '#16845b', fontWeight: 700, fontSize: 10.5 }} /><Typography variant="caption" color="text.secondary">共 {proj.outline.chapters.length} 章 · {(proj.outline.total_duration_sec / 60).toFixed(1)} 分钟</Typography></Stack>
+            <Box sx={{ mt: 2 }}><OutlineContent outline={proj.outline} /></Box>
+          </Paper>
+        : <Stack spacing={1.4}>
+            {asset('outline')?.stale && <Alert severity="warning" sx={{ borderRadius: 2.5 }}>大纲需重做——知识事实变化导致失效，重新选择版式生成。</Alert>}
+            {OUTLINE_STYLES.map((s) => <Paper key={s.key} variant="outlined" sx={{ p: 1.6, borderRadius: 2.5, borderColor: '#e5e8f0', bgcolor: '#fff', '&:hover': { borderColor: '#8c96ed', bgcolor: '#fafaff' } }}><Stack direction="row" spacing={1.4} alignItems="center"><Box sx={{ width: 38, height: 38, borderRadius: 2, bgcolor: '#eef0ff', color: '#6973d3', display: 'grid', placeItems: 'center', flexShrink: 0 }}>{s.icon}</Box><Box sx={{ flex: 1, minWidth: 0 }}><Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap"><Typography sx={{ fontSize: 13.5, fontWeight: 800 }}>{s.key}</Typography><Typography variant="caption" color="text.secondary">{s.fit}</Typography></Stack><Typography variant="body2" sx={{ fontSize: 12.5, color: '#4d5468', mt: .3 }}>{s.desc}</Typography><Typography variant="caption" sx={{ display: 'block', mt: .4, color: '#8a91a0' }}>章节骨架：{s.skeleton}</Typography></Box><Button size="small" variant="contained" startIcon={busy === 'outline' ? <CircularProgress size={13} color="inherit" /> : <AutoAwesomeRounded />} onClick={() => onProposeOutline(s.key)} disabled={busy !== null} sx={{ bgcolor: '#626ed1', flexShrink: 0 }}>{busy === 'outline' ? '生成中…' : '按此版式生成'}</Button></Stack></Paper>)}
+          </Stack>
+    if (key === 'script') return (proj?.steps ?? []).length
+      ? <Stack spacing={1}>{proj!.steps.slice(0, 8).map((s) => <Paper key={s.id} variant="outlined" sx={{ px: 1.6, py: 1.2, borderRadius: 2, borderColor: '#e9ebf2', bgcolor: '#fff' }}><Stack direction="row" spacing={1.2} alignItems="center"><Typography sx={{ fontSize: 12, fontWeight: 800, color: '#626ed1', flexShrink: 0 }}>{s.id}</Typography><Typography variant="body2" sx={{ fontSize: 12.5, color: '#4d5468', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.narration}</Typography></Stack></Paper>)}<Button size="small" sx={{ alignSelf: 'flex-start', color: '#626ed1' }} onClick={() => onNavigate('review')}>去步骤审阅 →</Button></Stack>
+      : <Typography variant="body2" color="text.secondary">脚本按大纲逐步生成口播旁白，可在「步骤审阅」逐段修订。</Typography>
+    if (key === 'scene') return <>{proj?.scene_html ? <Box sx={{ borderRadius: 2.5, overflow: 'hidden', bgcolor: '#171a2a', '& img': { maxWidth: '100%', display: 'block' } }} dangerouslySetInnerHTML={{ __html: proj.scene_html }} /> : <Typography variant="body2" color="text.secondary">每个脚本步骤渲染一个画面（场景）——场景由 AI 生成候选、你确认。</Typography>}{requests.length > 0 && <Stack spacing={1.2} sx={{ mt: 1.6 }}>{requests.map((request) => <MaterialRequestCard key={request.request_id} request={request} onUpload={() => onPickUpload(request.request_id)} onReference={() => onReference(request.request_id)} onSkip={() => onSkipMaterial(request.request_id)} />)}</Stack>}<Button size="small" sx={{ mt: 1.4, color: '#626ed1' }} onClick={() => onNavigate('scene')}>去场景预览 →</Button></>
+    if (key === 'audio') return <>{proj?.audio_segments?.length ? <Stack spacing={1}>{(proj?.audio_segments ?? []).map((a) => <Paper key={a.artifact_id} variant="outlined" sx={{ px: 1.6, py: 1.2, borderRadius: 2, borderColor: '#e9ebf2', bgcolor: '#fff' }}><Stack direction="row" spacing={1.2} alignItems="center"><Typography sx={{ fontSize: 12, fontWeight: 800, color: '#626ed1', flexShrink: 0 }}>{a.step_id}</Typography><Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>{a.actual}s</Typography><audio controls preload="none" src={`${BACKEND}/api/media/${a.path}`} style={{ height: 28, marginLeft: 'auto' }} /></Stack></Paper>)}</Stack> : <Typography variant="body2" color="text.secondary">为每个步骤生成语音（Edge TTS 免费），可试听、重生成。</Typography>}<Button size="small" sx={{ mt: 1.4, color: '#626ed1' }} onClick={() => onNavigate('scene')}>去场景预览（配音 / 字幕）→</Button></>
+    if (key === 'final') return raw.final === 'done'
+      ? <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap"><CheckCircleRounded sx={{ color: '#16845b' }} /><Typography variant="body2" color="text.secondary">成品已导出——资产版本已锁定，可随时查看。</Typography><Button size="small" variant="contained" startIcon={<PlayArrowRounded />} onClick={() => window.open('/api/export', '_blank')} sx={{ bgcolor: '#626ed1' }}>查看成品</Button></Stack>
+      : <Typography variant="body2" color="text.secondary">锁定素材、脚本、场景与媒体版本，导出最终讲解页（高风险操作，需二次确认）。</Typography>
+    return null
+  }
+  return <Box><SectionHeading eyebrow="创作旅程 · 01" title="从文档到出片" detail={proj ? `共 7 步 · 当前第 ${currentIndex + 1} 步（${defs[currentIndex].label}）` : '加载项目状态…'} action={<Stack direction="row" spacing={1}><Button variant="outlined" startIcon={<AddPhotoAlternateRounded />} onClick={onAddMaterial} disabled={busy !== null} sx={{ borderColor: '#e0e3ec', color: '#5c6477' }}>添加素材</Button><Button variant="outlined" onClick={() => emit('项目设置已打开', <TaskAltRounded />)} sx={{ borderColor: '#e0e3ec', color: '#5c6477' }}>项目设置</Button></Stack>} /><Stack direction="row" spacing={1.2} sx={{ overflowX: 'auto', pb: 1.5, pt: .5 }}>{defs.map((d) => { const st = stateOf(d.key); const t = stageTone[st]; const isActive = active === d.key; return <Button key={d.key} onClick={() => setActive(d.key)} sx={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: .7, px: 1.7, py: 1.4, borderRadius: 3, border: `1.5px solid ${isActive ? t.ring : '#e6e9f1'}`, bgcolor: isActive ? t.bg : 'rgba(255,255,255,.8)', minWidth: 0, textTransform: 'none', color: '#333a4e', boxShadow: st === 'current' ? '0 6px 18px rgba(85,97,195,.12)' : 'none', '&:hover': { borderColor: t.ring } }}><Stack direction="row" spacing={.7} alignItems="center"><Box sx={{ width: 26, height: 26, borderRadius: '50%', display: 'grid', placeItems: 'center', bgcolor: t.bg, color: t.color, border: `1px solid ${t.ring}`, '& svg': { fontSize: 15 } }}>{d.icon}</Box><Typography sx={{ fontSize: 13, fontWeight: 800 }}>{d.num} {d.label}</Typography></Stack><Stack direction="row" spacing={.6} alignItems="center">{t.mark}<Typography sx={{ fontSize: 11, color: t.color, fontWeight: 700 }}>{st === 'done' ? '已完成' : st === 'redo' ? '需重做' : st === 'current' ? '当前步骤' : '未开始'}</Typography></Stack></Button> })}</Stack><Paper variant="outlined" sx={{ mt: 1.5, p: 2.4, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}><Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'flex-start' }} spacing={1.5}><Box sx={{ minWidth: 0 }}><Stack direction="row" spacing={1} alignItems="center"><Typography sx={{ fontWeight: 800, fontSize: 15 }}>{activeDef.num} {activeDef.label}{activeState === 'redo' && <Box component="span" sx={{ ml: 1, fontSize: 11, fontWeight: 800, color: '#b56b11', bgcolor: '#fff7e8', border: '1px solid #f7dfac', borderRadius: 6, px: .8, py: .3 }}>⚠ 需重做</Box>}</Typography></Stack><Typography variant="body2" color="text.secondary" sx={{ mt: .5 }}>{activeCaption[active]}</Typography></Box>{action && <Button variant="contained" startIcon={action.busyKey && busy === action.busyKey ? <CircularProgress size={14} color="inherit" /> : undefined} onClick={action.onClick} disabled={busy !== null} sx={{ bgcolor: '#626ed1', flexShrink: 0 }}>{action.label}</Button>}</Stack><Box sx={{ mt: 2 }}>{renderDetail(active)}</Box></Paper><Divider sx={{ my: 4 }} /><Stack direction="row" justifyContent="space-between" alignItems="center"><SectionHeading eyebrow="记录 · 03" title="决策记录" detail="C-035 溯源账本——每个已接受决策的来源（可查可收回）。" /><Button size="small" variant="outlined" onClick={() => setShowHistory(v => !v)} sx={{ borderColor: '#e0e3ec', color: '#5c6477' }}>{showHistory ? '收起' : '展开'}</Button></Stack>{showHistory && <Stack spacing={1.2} sx={{ mt: 1.5 }}>{(proj?.review_queue?.decision_history ?? []).map((d) => <Paper key={d.id} variant="outlined" sx={{ px: 2, py: 1.4, borderRadius: 2.5, borderColor: '#e5e8f0' }}><Stack direction="row" justifyContent="space-between" alignItems="center"><Box><Typography sx={{ fontSize: 12.5, fontWeight: 700 }}>{d.proposal}<Box component="span" sx={{ ml: 1.5, fontWeight: 400, color: '#8a91a0' }}>{decisionActionLabels[d.action] ?? d.action}</Box></Typography><Typography variant="caption" color="text.secondary">来源：{d.origin === 'human' ? '人工确认' : d.origin === 'system_default' ? '系统默认' : d.origin} · {new Date(d.ts * 1000).toLocaleTimeString()}</Typography></Box></Stack></Paper>)}</Stack>}</Box>
+}
+
+
+
+// ── A-012 剧本工作台（Script Domain 控制台：Creative Intent → Script → Review）──
+// 卡面文字全部由参数投影（C-039 §7：display.name 是唯一人工字段）；
+// 标签表与后端 prompt_block._LABELS 保持一致的投影层（字段名唯一事实源是 Schema）。
+const SCRIPT_LABELS: Record<string, Record<string, string>> = {
+  audience_level: { beginner: '初学者', intermediate: '中级', advanced: '高级' },
+  tone: { clear: '清晰平实', warm: '亲切温和', energetic: '活力充沛', calm: '沉稳冷静', playful: '轻松幽默', authoritative: '权威专业' },
+  pacing: { slow: '慢节奏', medium: '中速', fast: '快节奏' },
+  hook_strategy: { problem_first: '痛点开场', question_first: '悬念提问', contrast_first: '反常识', story_first: '故事开场', none: '无钩子' },
+  information_density: { low: '低', medium: '中', high: '高' },
+  sentence_style: { short: '短句', medium: '长短句混合', long: '长句' },
+  analogy: { true: '使用类比', false: '直述' },
+  example_frequency: { low: '少', medium: '中', high: '多' },
+  color_system: { light: '浅色', dark: '深色', vivid: '高饱和' },
+  typography: { system: '系统字体', serif: '衬线', mono: '等宽' },
+  layout: { split: '分屏', fullscreen: '全屏', card: '卡片' },
+  motion_language: { static: '静态', subtle: '轻动效', dynamic: '动态' },
+  illustration_style: { diagram: '图示', screenshot: '截图', flow: '流程图', abstract: '抽象' },
+  subtitle_style: { bottom: '底部', highlighted: '高亮', none: '无' },
+  transition_style: { cut: '切', fade: '淡入淡出', slide: '滑动' },
+  bgm_direction: { none: '无', ambient: '氛围', energetic: '活力', minimal: '极简' },
+}
+const SCRIPT_GROUPS: [keyof typeof SCRIPT_LABELS, string][] = [
+  ['audience_level', '受众'], ['tone', '语气'], ['pacing', '节奏'],
+  ['hook_strategy', '钩子'], ['information_density', '密度'], ['sentence_style', '句式'],
+  ['analogy', '类比'], ['example_frequency', '示例'],
+  ['color_system', '配色'], ['typography', '字体'], ['layout', '构图'],
+  ['motion_language', '动效'], ['illustration_style', '图示'],
+  ['subtitle_style', '字幕'], ['transition_style', '转场'], ['bgm_direction', 'BGM'],
+]
+const plabel = (field: string, value: string | boolean) => SCRIPT_LABELS[field]?.[String(value)] ?? String(value)
+
+type ScriptPreset = { preset_id: string; preset_version: number; source: string; display: { name: string }; narrative_direction: Record<string, string | boolean>; visual_direction: Record<string, string>; rendering_defaults: Record<string, string> }
+type ScriptProj = {
+  exists: boolean; workspace_dir: string
+  preset: ScriptPreset | null
+  generation_context: { input_source?: string; preset?: { id: string; version: number }; default_preset?: boolean } | null
+  checkpoint: { pipeline_version?: string; stages: Record<string, string> } | null
+  consistency: { rule: string; node_id: string; message: string }[]
+  review: { chapter_id: string; title: string; nodes: { id: string; hook: string; payoff: string; narration_text: string; visual_goal: string; shot_plan: string }[] }[]
+  scene_plan: { chapters: { chapter_id: string; theme: string; steps: { step_id: string; title: string; type: string }[] }[] } | null
+}
+
+function ScriptWorkspaceView() {
+  const [proj, setProj] = useState<ScriptProj | null>(null)
+  const [presets, setPresets] = useState<ScriptPreset[]>([])
+  const [busy, setBusy] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [createOpen, setCreateOpen] = useState(false)
+  const [sourceFile, setSourceFile] = useState<File | null>(null)
+  const [createPreset, setCreatePreset] = useState('')
+  const [changeOpen, setChangeOpen] = useState(false)
+  const [candidate, setCandidate] = useState<ScriptPreset | null>(null)
+  const [handoffOpen, setHandoffOpen] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  const load = useCallback(async () => {
+    try { const r = await fetch(`${BACKEND}/api/script/workspace`); if (r.ok) setProj(await r.json()) } catch { /* 后端不可达 */ }
+  }, [])
+  useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t) }, [load])
+  // 预设列表挂载即加载（创建对话框与更换预设共用）
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await fetch(`${BACKEND}/api/script/presets`)
+        if (r.ok) setPresets((await r.json()).presets)
+      } catch { /* 后端不可达 */ }
+    })()
+  }, [])
+
+  const openChange = async () => {
+    try {
+      const r = await fetch(`${BACKEND}/api/script/presets`)
+      if (r.ok) { setPresets((await r.json()).presets); setChangeOpen(true); setCandidate(null) }
+    } catch { setNotice('后端不可达：预设列表加载失败') }
+  }
+
+  const createWs = async () => {
+    if (!sourceFile) return
+    setBusy('create')
+    const fd = new FormData()
+    fd.append('file', sourceFile)
+    if (createPreset) fd.append('preset', createPreset)
+    try {
+      const r = await fetch(`${BACKEND}/api/script/workspace`, { method: 'POST', body: fd })
+      const j = await r.json()
+      if (j.exists) { setCreateOpen(false); setSourceFile(null); setCreatePreset('') }
+      else setNotice(j.error ?? '创建工作区失败')
+    } catch { setNotice('后端不可达：创建工作区失败') }
+    setBusy(null); load()
+  }
+
+  const applyPreset = async (presetId: string, label: string) => {
+    setBusy('preset')
+    try {
+      const r = await fetch(`${BACKEND}/api/script/workspace/preset`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ preset_id: presetId }),
+      })
+      const j = await r.json()
+      if (j.exists) { setChangeOpen(false); setCandidate(null); setNotice(`${label} 已应用——脚本候选已重新生成`) }
+      else setNotice(j.error ?? '换预设失败')
+    } catch { setNotice('后端不可达：换预设失败') }
+    setBusy(null); load()
+  }
+
+  const resume = async () => {
+    setBusy('resume')
+    try {
+      const r = await fetch(`${BACKEND}/api/script/workspace/resume`, { method: 'POST' })
+      const j = await r.json()
+      if (!j.exists) setNotice(j.error ?? '恢复失败')
+    } catch { setNotice('后端不可达：恢复失败') }
+    setBusy(null); load()
+  }
+
+  // Intent Diff：当前预设 vs 候选预设（字段差投影，非第二事实源）
+  const diffRows = (() => {
+    if (!proj?.preset || !candidate) return []
+    const rows: { field: string; label: string; from: string; to: string }[] = []
+    const pairs: [keyof ScriptPreset, string][] = [
+      ['narrative_direction', '口播'], ['visual_direction', '视觉'], ['rendering_defaults', '渲染'],
+    ]
+    for (const [group, label] of pairs) {
+      const a = proj.preset[group] as Record<string, string | boolean>
+      const b = candidate[group] as Record<string, string | boolean>
+      for (const f of Object.keys(a)) {
+        if (String(a[f]) !== String(b[f])) {
+          rows.push({ field: f, label, from: plabel(f, a[f]), to: plabel(f, b[f]) })
+        }
+      }
+    }
+    return rows
+  })()
+
+  const stageLabels: Record<string, string> = { normalize: '归一化', plan_axes: '三轴规划', compile_storyboard: '分镜编译' }
+  const allDone = proj?.checkpoint && ['normalize', 'plan_axes', 'compile_storyboard'].every((s) => proj.checkpoint?.stages[s] === 'done')
+
+  return <Box>
+    <SectionHeading eyebrow="A-012 · Script Domain" title="剧本工作台" detail="Creative Intent → Script Generation → Review 控制台" action={<Stack direction="row" spacing={1}>{proj?.exists ? <><Button variant="outlined" onClick={resume} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>{busy === 'resume' ? '恢复中…' : '恢复'}</Button><Button variant="outlined" onClick={openChange} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>更换预设</Button></> : <Button variant="contained" onClick={() => setCreateOpen(true)} startIcon={<AddPhotoAlternateRounded />} disabled={busy !== null} sx={{ bgcolor: '#626ed1' }}>创建工作区</Button>}</Stack>} />
+    {notice && <Alert icon={<WarningAmberRounded fontSize="small" />} severity="info" onClose={() => setNotice(null)} sx={{ mb: 2, borderRadius: 2.5 }}>{notice}</Alert>}
+
+    {!proj?.exists && <Paper variant="outlined" sx={{ p: 3, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.65)' }}>
+      <Typography sx={{ fontWeight: 800 }}>尚未创建剧本工作区</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: .6, lineHeight: 1.7 }}>上传素材并选择创作方向预设（CreativePreset），系统将运行 normalize → plan_axes → compile_storyboard 全链（LLM 约 10~30 秒）。</Typography>
+    </Paper>}
+
+    {proj?.exists && <>
+      {/* ① Workspace Header */}
+      <Paper variant="outlined" sx={{ p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
+        <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" spacing={2}>
+          <Box sx={{ minWidth: 0 }}>
+            <Stack direction="row" spacing={1.2} alignItems="center" flexWrap="wrap">
+              <Typography sx={{ fontWeight: 900, fontSize: 16 }}>{proj.generation_context?.input_source ?? '—'}</Typography>
+              {proj.generation_context?.default_preset && <Chip size="small" label="系统默认" sx={{ bgcolor: '#f3f5f8', color: '#6b7280', fontWeight: 700, fontSize: 10.5 }} />}
+              <Chip size="small" label={`${proj.generation_context?.preset?.id ?? '—'}@${proj.generation_context?.preset?.version ?? '—'}`} sx={{ bgcolor: '#eef0ff', color: '#5264c8', fontWeight: 700, fontSize: 10.5 }} />
+            </Stack>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .5 }}>{proj.workspace_dir}</Typography>
+            <Typography variant="caption" color="text.secondary">意图事实：runtime/generation_context.json（A-011 运行态，非 Artifact）</Typography>
+          </Box>
+          <Box sx={{ flexShrink: 0 }}>
+            <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>管线状态（runtime/checkpoint.json）</Typography>
+            <Stack direction="row" spacing={.8} sx={{ mt: .6 }}>{Object.entries(proj.checkpoint?.stages ?? {}).map(([s, st]) => <Chip key={s} size="small" icon={st === 'done' ? <CheckRounded sx={{ fontSize: 12 }} /> : <CircularProgress size={11} />} label={`${stageLabels[s] ?? s} · ${st === 'done' ? '完成' : st}`} sx={{ bgcolor: st === 'done' ? '#eaf8f1' : '#fff7e8', color: st === 'done' ? '#16845b' : '#b56b11', fontWeight: 700, fontSize: 10.5 }} />)}</Stack>
+            <Typography sx={{ mt: 1, fontSize: 12.5, fontWeight: 800, color: allDone ? '#16845b' : '#b56b11' }}>{allDone ? '✓ Ready for Scene Generation' : '管线进行中——完成前场景入口不可用'}</Typography>
+          </Box>
+        </Stack>
+      </Paper>
+
+      {/* ② Preset Card（当前意图，参数投影） */}
+      <Paper variant="outlined" sx={{ mt: 2, p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.2 }}>
+          <Stack direction="row" spacing={1} alignItems="center">
+            <Typography sx={{ fontWeight: 800 }}>创作方向 · {proj.preset?.display.name ?? '—'}</Typography>
+            <StatusChip label={`${proj.preset?.source ?? ''} · v${proj.preset?.preset_version ?? '?'}`} tone="info" />
+          </Stack>
+          <Button size="small" variant="outlined" onClick={openChange} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>Change Preset</Button>
+        </Stack>
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.2 }}>卡面文字全部由参数投影——文案派生，无独立描述字段（C-039 §7）。</Typography>
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: .9 }}>
+          {SCRIPT_GROUPS.map(([field, label]) => {
+            const value = (proj.preset as unknown as Record<string, Record<string, string | boolean>> | null)
+              ?.narrative_direction?.[field] ?? (proj.preset as unknown as Record<string, Record<string, string | boolean>>)?.visual_direction?.[field]
+              ?? (proj.preset as unknown as Record<string, Record<string, string | boolean>>)?.rendering_defaults?.[field]
+            return <Paper key={field} variant="outlined" sx={{ px: 1.2, py: .9, borderRadius: 2, borderColor: '#e9ebf2', bgcolor: '#fafbfe' }}><Typography sx={{ fontSize: 10.5, color: '#8a91a0', fontWeight: 700 }}>{label}</Typography><Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#3f4659' }}>{plabel(field, value ?? '')}</Typography></Paper>
+          })}
+        </Box>
+      </Paper>
+
+      {/* ③ Script Review（只读投影） */}
+      <Paper variant="outlined" sx={{ mt: 2, p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.2 }}>
+          <Box><Typography sx={{ fontWeight: 800 }}>脚本审阅</Typography><Typography variant="caption" color="text.secondary">只读投影——修改必须走 Proposal（M3 冻结），无直接编辑。</Typography></Box>
+          <Tooltip title="修订经 Proposal 链路（A-007 / C-031）——A-012 入口占位"><Button size="small" variant="outlined" startIcon={<EditNoteRounded />} onClick={() => setNotice('修订请求经 Proposal 链路（A-007）：请在 M1 步骤审阅或修订流中发起——A-012 不提供直接编辑。')} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>Request Revision</Button></Tooltip>
+        </Stack>
+        {(proj.review ?? []).length === 0 ? <Typography variant="body2" color="text.secondary">尚无脚本——创建工作区后此处投影章节、钩子与口播。</Typography>
+          : <Stack spacing={1.6}>{proj.review.map((ch) => <Paper key={ch.chapter_id} variant="outlined" sx={{ p: 1.6, borderRadius: 2.5, borderColor: '#e9ebf2' }}>
+            <Typography sx={{ fontWeight: 800, fontSize: 13.5 }}>{ch.chapter_id} · {ch.title}</Typography>
+            <Stack spacing={1} sx={{ mt: 1 }}>{ch.nodes.map((n) => <Box key={n.id} sx={{ borderLeft: '3px solid #e3e7f2', pl: 1.4 }}>
+              {n.hook && <Typography sx={{ fontSize: 12, color: '#5264c8', fontWeight: 700 }}>钩子 · {n.hook}</Typography>}
+              {n.payoff && <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>payoff · {n.payoff}</Typography>}
+              <Typography variant="body2" sx={{ fontSize: 12.5, color: '#4d5468', mt: .3 }}>{n.narration_text}</Typography>
+              {n.visual_goal && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>画面 · {n.visual_goal}{n.shot_plan ? ` — ${n.shot_plan}` : ''}</Typography>}
+            </Box>)}</Stack>
+          </Paper>)}</Stack>}
+      </Paper>
+
+      {/* ④ Consistency Findings（A-010 Phase 3 UI 落点，无评分） */}
+      <Paper variant="outlined" sx={{ mt: 2, p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
+        <Typography sx={{ fontWeight: 800 }}>Intent Check</Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.2 }}>意图 vs 产出的规则冲突（C-033：无评分，仅规则检查）。</Typography>
+        {(proj.consistency ?? []).length === 0 ? <Typography variant="body2" color="text.secondary">无冲突——生成与创作意图一致。</Typography>
+          : <Stack spacing={1}>{proj.consistency.map((f, i) => <Paper key={i} variant="outlined" sx={{ p: 1.4, borderRadius: 2.5, borderColor: '#f7dfac', bgcolor: '#fffaf0' }}>
+            <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={1}>
+              <Box sx={{ minWidth: 0 }}><Stack direction="row" spacing={.8} alignItems="center"><WarningAmberRounded sx={{ fontSize: 15, color: '#b56b11' }} /><Typography sx={{ fontSize: 12.5, fontWeight: 800, color: '#8a5a10' }}>{f.rule}</Typography><Typography variant="caption" color="text.secondary">{f.node_id}</Typography></Stack><Typography variant="body2" sx={{ fontSize: 12.5, color: '#5c5240', mt: .3 }}>{f.message}</Typography></Box>
+              <Button size="small" variant="outlined" onClick={() => applyPreset(proj.preset?.preset_id ?? '', '重新生成')} disabled={busy !== null} sx={{ flexShrink: 0, borderColor: '#e0c98f', color: '#8a5a10' }}>{busy === 'preset' ? '重跑中…' : '重新生成'}</Button>
+            </Stack>
+          </Paper>)}</Stack>}
+      </Paper>
+
+      {/* ⑤ Scene Handoff（C-031 入口） */}
+      <Paper variant="outlined" sx={{ mt: 2, p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.2 }}>
+          <Box><Typography sx={{ fontWeight: 800 }}>场景交接 · Scene Handoff</Typography><Typography variant="caption" color="text.secondary">输出 scene_plan.json——进入 C-031 Scene Proposal（M3 决策链）。</Typography></Box>
+          <Button size="small" variant="contained" startIcon={<VideoCameraBackRounded />} onClick={() => setHandoffOpen(true)} disabled={busy !== null || !allDone} sx={{ bgcolor: '#626ed1' }}>Generate Scene Proposal</Button>
+        </Stack>
+        {proj.scene_plan ? <Stack spacing={.7}>{proj.scene_plan.chapters.map((ch) => <Stack key={ch.chapter_id} direction="row" spacing={1} alignItems="center" flexWrap="wrap"><Chip size="small" label={`${ch.chapter_id} · theme=${ch.theme}`} sx={{ bgcolor: '#eef0ff', color: '#5264c8', fontWeight: 700, fontSize: 10.5 }} /><Typography variant="caption" color="text.secondary">{ch.steps.map((s) => `${s.step_id}(${s.type})`).join(' · ')}</Typography></Stack>)}</Stack>
+          : <Typography variant="body2" color="text.secondary">分镜编译完成后此处投影章节与步骤。</Typography>}
+      </Paper>
+    </>}
+
+    {/* 创建对话框 */}
+    <Dialog open={createOpen} onClose={() => { if (busy !== 'create') setCreateOpen(false) }} fullWidth maxWidth="sm">
+      <DialogTitle>创建剧本工作区<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>Creative Intent → Script Pipeline（A-011）</Box></DialogTitle>
+      <DialogContent>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>上传素材文件，选择创作方向预设——选择即生成约束（不是调 prompt）。</Typography>
+        <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 1.5 }}>
+          <Button variant="outlined" startIcon={<AddPhotoAlternateRounded />} onClick={() => fileRef.current?.click()} disabled={busy === 'create'} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>选择文件</Button>
+          {sourceFile && <Typography variant="caption" color="text.secondary">{sourceFile.name}</Typography>}
+          {sourceFile && <IconButton size="small" onClick={() => setSourceFile(null)}><CloseRounded fontSize="small" /></IconButton>}
+        </Stack>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap', gap: 1 }}>
+          <Typography variant="caption" color="text.secondary">预设：</Typography>
+          {presets.map((p) => <Chip key={p.preset_id} label={p.display.name} onClick={() => setCreatePreset(p.preset_id)} color={createPreset === p.preset_id ? 'primary' : 'default'} sx={{ fontWeight: 700 }} />)}
+          {presets.length === 0 && <Typography variant="caption" color="text.secondary">（加载中…）</Typography>}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={() => { setCreateOpen(false); setSourceFile(null); setCreatePreset('') }} disabled={busy !== null}>取消</Button>
+        <Button variant="contained" startIcon={busy === 'create' ? <CircularProgress size={14} color="inherit" /> : <PlayArrowRounded />} onClick={createWs} disabled={busy !== null || !sourceFile} sx={{ bgcolor: '#626ed1' }}>{busy === 'create' ? '生成中（LLM 约 10~30 秒）…' : '创建并生成'}</Button>
+      </DialogActions>
+    </Dialog>
+    <input ref={fileRef} type="file" style={{ display: 'none' }} onChange={(event) => { setSourceFile(event.target.files?.[0] ?? null); event.target.value = '' }} />
+
+    {/* 换预设对话框：选卡 → Intent Diff → Apply */}
+    <Dialog open={changeOpen} onClose={() => { if (busy !== 'preset') setChangeOpen(false) }} fullWidth maxWidth="md">
+      <DialogTitle>更换创作方向<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>选择 → 预览意图差异 → Apply（重新生成脚本候选）</Box></DialogTitle>
+      <DialogContent>
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 1.2 }}>
+          {presets.filter((p) => p.preset_id !== proj?.preset?.preset_id).map((p) => <Paper key={p.preset_id} variant="outlined" onClick={() => setCandidate(p)} sx={{ p: 1.6, borderRadius: 2.5, cursor: 'pointer', borderColor: candidate?.preset_id === p.preset_id ? '#8c96ed' : '#e5e8f0', bgcolor: candidate?.preset_id === p.preset_id ? '#f4f5ff' : '#fff', '&:hover': { borderColor: '#8c96ed' } }}>
+            <Typography sx={{ fontWeight: 800, fontSize: 13.5 }}>{p.display.name}</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .4 }}>{plabel('tone', p.narrative_direction.tone)} · {plabel('pacing', p.narrative_direction.pacing)} · {plabel('hook_strategy', p.narrative_direction.hook_strategy)}</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{plabel('color_system', p.visual_direction.color_system)} · {plabel('layout', p.visual_direction.layout)} · {plabel('illustration_style', p.visual_direction.illustration_style)}</Typography>
+          </Paper>)}
+        </Box>
+        {candidate && <>
+          <Divider sx={{ my: 2 }} />
+          <Typography sx={{ fontWeight: 800, fontSize: 13.5 }}>Intent Change：{proj?.preset?.display.name} → {candidate.display.name}</Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>应用后将重新生成脚本候选（Plan Axes 重跑，源不变）。</Typography>
+          {diffRows.length === 0 ? <Typography variant="body2" color="text.secondary">无字段差异。</Typography>
+            : <Stack spacing={.6}>{diffRows.map((r, i) => <Stack key={i} direction="row" spacing={1.2} alignItems="center"><Chip size="small" label={r.label} sx={{ width: 44, bgcolor: '#f3f5f8', fontSize: 10.5, fontWeight: 700 }} /><Typography variant="caption" sx={{ width: 110, color: '#8a91a0', fontWeight: 700 }}>{r.field}</Typography><Typography variant="caption" sx={{ textDecoration: 'line-through', color: '#b56b11' }}>{r.from}</Typography><ChevronRightRounded sx={{ fontSize: 15, color: '#9aa1b1' }} /><Typography variant="caption" sx={{ color: '#16845b', fontWeight: 800 }}>{r.to}</Typography></Stack>)}</Stack>}
+        </>}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={() => { setChangeOpen(false); setCandidate(null) }} disabled={busy !== null}>取消</Button>
+        <Button variant="contained" startIcon={busy === 'preset' ? <CircularProgress size={14} color="inherit" /> : <CheckRounded />} onClick={() => candidate && applyPreset(candidate.preset_id, candidate.display.name)} disabled={busy !== null || !candidate} sx={{ bgcolor: '#626ed1' }}>{busy === 'preset' ? '重跑中（LLM 约 10~30 秒）…' : 'Apply 并重新生成'}</Button>
+      </DialogActions>
+    </Dialog>
+
+    {/* Scene Proposal 入口（C-031 交接） */}
+    <Dialog open={handoffOpen} onClose={() => setHandoffOpen(false)} fullWidth maxWidth="sm">
+      <DialogTitle>Scene Proposal 入口<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>C-031 · 创建决策 · 人工确认</Box></DialogTitle>
+      <DialogContent>
+        <Alert icon={<InfoRounded fontSize="small" />} severity="info" sx={{ borderRadius: 2.5, mb: 1.5 }}>scene_plan.json 已就绪（{proj?.scene_plan?.chapters?.length ?? 0} 章）。Scene Proposal 决策链由 M3 治理体系承接（AI 产候选 → 人工确认 → Artifact Version）；A-012 完成交接入口，桥接（scene_plan → M1 Scene Proposal 链路）待接线。</Alert>
+        <Typography variant="body2" color="text.secondary">后续步骤：逐场景生成候选 → 确认 → scene 资产版本（C-036 Rule 4：仅确认的 Artifact Version 创建跨阶段依赖）。</Typography>
+      </DialogContent>
+      <DialogActions><Button onClick={() => setHandoffOpen(false)}>关闭</Button></DialogActions>
+    </Dialog>
+  </Box>
 }
 
 function App() {
   const [view, setView] = useState<View>('overview'); const [selected, setSelected] = useState('001'); const [project, setProject] = useState('Claude Code 权限模式教程')
   const [projectAnchor, setProjectAnchor] = useState<HTMLElement | null>(null); const [createOpen, setCreateOpen] = useState(false); const [projectName, setProjectName] = useState('')
+  const [materialOpen, setMaterialOpen] = useState(false); const [materialUrl, setMaterialUrl] = useState(''); const [materialFile, setMaterialFile] = useState<File | null>(null)
+  const materialFileRef = useRef<HTMLInputElement>(null)
   const [projects, setProjects] = useState<{ name: string; workspace_path: string }[]>([])
   const [revisionStep, setRevisionStep] = useState<string | null>(null); const [intent, setIntent] = useState(''); const [revisionPreview, setRevisionPreview] = useState(false); const [confirm, setConfirm] = useState<'material' | 'approve' | 'reference' | null>(null)
   const [refNote, setRefNote] = useState(''); const [uploadTarget, setUploadTarget] = useState<{ requestId: string; file: File } | null>(null); const [referenceTarget, setReferenceTarget] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const [activities, setActivities] = useState<Event[]>([{ message: '脚本 Step 001 已生成', icon: <CheckCircleRounded />, time: '刚刚' }, { message: 'ProposalCreated · 等待确认', icon: <DescriptionRounded />, time: '2 分钟前' }, { message: 'MaterialRequested · 1 项', icon: <AddPhotoAlternateRounded />, time: '5 分钟前' }, { message: 'ValidationCompleted · 知识摘要', icon: <PsychologyRounded />, time: '12 分钟前' }, { message: 'ErrorOccurred · 预览素材缺失', icon: <ErrorOutlineRounded />, time: '18 分钟前' }])
+  const [activities, setActivities] = useState<Event[]>([{ message: '脚本 Step 001 已生成', icon: <CheckCircleRounded />, time: '刚刚' }, { message: '提案已创建 · 等待确认', icon: <DescriptionRounded />, time: '2 分钟前' }, { message: '素材请求 · 1 项', icon: <AddPhotoAlternateRounded />, time: '5 分钟前' }, { message: '校验完成 · 知识摘要', icon: <PsychologyRounded />, time: '12 分钟前' }, { message: '错误 · 预览素材缺失', icon: <ErrorOutlineRounded />, time: '18 分钟前' }])
   const [proj, setProj] = useState<Projection | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
   const [live, setLive] = useState(false)
   const [proposal, setProposal] = useState<{ proposal_id: string; impact_set?: string[]; payload?: { old_value: string; new_value: string } | null; validation?: RevisionValidation } | null>(null)
   const [srtText, setSrtText] = useState(''); const [srtOpen, setSrtOpen] = useState(false)
   const [voiceOpen, setVoiceOpen] = useState(false); const [voiceCands, setVoiceCands] = useState<Candidate[]>([])
   const [visualOpen, setVisualOpen] = useState(false); const [visualCands, setVisualCands] = useState<Candidate[]>([])
+  const [sceneOpen, setSceneOpen] = useState(false)
+  const [removeTarget, setRemoveTarget] = useState<{ material_id: string; title: string; impact: string; removed_facts: number; referenced_by: string[] } | null>(null)
+  const [sceneProposal, setSceneProposal] = useState<{ proposal_id: string; type: string; purpose: string; selection?: { origin: string; intent: string } } | null>(null)
+  const [finalizeOpen, setFinalizeOpen] = useState(false)
+  const [finalizeInfo, setFinalizeInfo] = useState<{ proposal_id: string; summary: string; risk: string; dependencies: { artifact: string; version: number }[] } | null>(null)
   const loadState = useCallback(async () => {
     try {
       const r = await fetch(`${BACKEND}/api/state`)
@@ -254,8 +665,7 @@ function App() {
     es.onmessage = () => loadState()  // SSE 事件驱动投影刷新
     return () => es.close()
   }, [live, loadState])
-  const stepCards: StepCardData[] = proj && proj.steps.length
-    ? proj.steps.map(s => ({
+  const stepCards: StepCardData[] = (proj?.steps ?? []).map(s => ({
         id: s.id,
         type: s.intent === 'show_impl' ? 'Code' : s.intent === 'show_relation' ? 'Flow' : 'Explain',
         duration: `${s.duration_sec}s`,
@@ -263,12 +673,15 @@ function App() {
         tone: (proj.stale_view.includes('script') ? 'warning' : s.status === 'approved' ? 'purple' : 'neutral') as Tone,
         copy: s.narration,
         icon: <MenuBookRounded />,
+        keyMessage: s.key_message,
+        visualHint: s.visual_hint,
+        factCount: s.fact_refs.length,
+        sceneType: s.scene_type,
       }))
-    : steps
   const pendingRevisionSteps = new Set((proj?.pending_proposals ?? []).filter((p) => p.type === 'revision').map((p) => p.target?.step_id))
   const streamEvents: Event[] = proj && proj.events.length
     ? proj.events.slice(-6).reverse().map(e => ({
-        message: `${e.type}${e.payload?.tool ? ` · ${e.payload.tool}` : ''}`,
+        message: `${eventLabels[e.type] ?? e.type}${e.payload?.tool ? ` · ${e.payload.tool}` : ''}`,
         icon: eventIcon[e.type] ?? <TaskAltRounded />,
         time: '实时',
       }))
@@ -278,6 +691,7 @@ function App() {
   const submitRevision = async () => {
     if (!intent.trim() || revisionStep === null) return
     // A-007：意图 → 候选生成（LLM 只产候选，不落盘）→ propose（Proposal 承载 candidate/validation）
+    setBusy('revision')
     const c = await callTool('rewrite_script_step_narration', { step_id: revisionStep, intent: intent.trim() })
     if (c?.ok) {
       const p = await callTool('propose_revision', { step_id: revisionStep, field: 'narration', value: c.candidate.new_value })
@@ -292,21 +706,22 @@ function App() {
     } else {
       emit(`候选生成失败：${c.error ?? '未知错误'}`, <ErrorOutlineRounded />)
     }
+    setBusy(null)
   }
   const confirmRevision = async () => {
     if (proposal?.proposal_id) {
       await callTool('apply_revision', { proposal_id: proposal.proposal_id, confirmed: true })
       setProposal(null)
     } else {
-      emit(`Revision ProposalCreated · Step ${revisionStep}`, <EditNoteRounded />)
+      emit(`修订提案已创建 · Step ${revisionStep}`, <EditNoteRounded />)
     }
     setRevisionStep(null); setRevisionPreview(false); setIntent('')
   }
   const pendingRequestRef = useRef('')
   const materialAction = async (requestId: string, action: 'skip') => {
     const r = await callTool('resolve_material_request', { request_id: requestId, action, note: '占位符渲染', confirmed: true })
-    if (r?.ok) emit(`MaterialRequest · ${requestId} skipped`, <ChevronRightRounded />)
-    else emit(`MaterialRequest 失败：${r?.error ?? '后端不可达'}`, <ErrorOutlineRounded />)
+    if (r?.ok) emit(`素材请求 · ${requestId} 已跳过`, <ChevronRightRounded />)
+    else emit(`素材请求失败：${r?.error ?? '后端不可达'}`, <ErrorOutlineRounded />)
   }
   const onPickUpload = (requestId: string) => { pendingRequestRef.current = requestId; fileInputRef.current?.click() }
   const onFileChosen = (event: ChangeEvent<HTMLInputElement>) => {
@@ -322,7 +737,7 @@ function App() {
     try {
       const r = await fetch(`${BACKEND}/api/upload`, { method: 'POST', body: fd })
       const j = await r.json()
-      if (j.status) emit(`MaterialRequest · 已上传 ${uploadTarget.file.name}`, <AddPhotoAlternateRounded />)
+      if (j.status) emit(`素材请求 · 已上传 ${uploadTarget.file.name}`, <AddPhotoAlternateRounded />)
       else emit(`上传失败：${j.error ?? '未知错误'}`, <ErrorOutlineRounded />)
       loadState()
     } catch { emit('后端不可达：上传失败', <ErrorOutlineRounded />) }
@@ -332,13 +747,13 @@ function App() {
   const confirmReference = async () => {
     if (!referenceTarget) return
     const r = await callTool('resolve_material_request', { request_id: referenceTarget, action: 'reference', note: refNote.trim(), confirmed: true })
-    if (r?.ok) emit('MaterialRequest · 示意已记录', <AutoAwesomeRounded />)
+    if (r?.ok) emit('素材请求 · 示意已记录', <AutoAwesomeRounded />)
     else emit(`提供示意失败：${r?.error ?? '后端不可达'}`, <ErrorOutlineRounded />)
     setConfirm(null); setReferenceTarget(null)
   }
   const confirmApprove = async () => {
     const r = await callTool('approve_step', { step_id: selected, confirmed: true })
-    if (r?.ok) emit(`Approval Confirmation · Step ${selected} approved`, <CheckCircleRounded />)
+    if (r?.ok) emit(`批准确认 · Step ${selected} 已批准`, <CheckCircleRounded />)
     else emit(`批准失败：${r?.error ?? '后端不可达'}`, <ErrorOutlineRounded />)
     setConfirm(null)
   }
@@ -347,30 +762,67 @@ function App() {
     const idx = creation.findIndex((p) => p.proposal_id === proposalId)
     if (idx < 0) return
     const r = await callTool('select_outline', { version_index: idx, confirmed: true })
-    if (r?.ok) emit(`Outline Proposal accepted · v${r.version}`, <CheckCircleRounded />)
+    if (r?.ok) emit(`大纲提案已接受 · v${r.version}`, <CheckCircleRounded />)
     else emit(`接受失败：${r?.error ?? '未知错误'}`, <ErrorOutlineRounded />)
   }
   const rejectOutline = async (proposalId: string) => {
     const r = await callTool('reject_proposal', { proposal_id: proposalId, confirmed: true })
-    if (r?.ok) emit('Outline Proposal rejected', <CloseRounded />)
+    if (r?.ok) emit('大纲提案已拒绝', <CloseRounded />)
     else emit(`拒绝失败：${r?.error ?? '未知错误'}`, <ErrorOutlineRounded />)
   }
-  const proposeOutline = async () => {
-    const r = await callTool('propose_outline', {})
-    if (r?.ok) emit('Outline proposals created · 3 版', <DescriptionRounded />)
+  const reviewFact = async (factId: string, excluded: boolean) => {
+    const r = await callTool('review_knowledge_fact', { fact_id: factId, excluded, confirmed: true })
+    if (r?.ok) emit(excluded ? `事实已移除 · ${factId}（大纲需重做）` : `事实已恢复 · ${factId}`, <PsychologyRounded />)
+    else emit(`审阅失败：${r?.error ?? '后端不可达'}`, <ErrorOutlineRounded />)
+  }
+  // ── 素材删除（分情况：fresh 刚导入 / chained 下游已引用）──
+  const askRemoveMaterial = async (materialId: string) => {
+    const r = await callTool('material_delete_preview', { material_id: materialId })
+    if (r?.ok) setRemoveTarget(r)
+    else emit(`删除影响查询失败：${r?.error ?? '后端不可达'}`, <ErrorOutlineRounded />)
+  }
+  // ── 知识提取重试（失败态恢复：读回 head 快照后台重跑）──
+  const retryExtraction = async (materialId: string) => {
+    setBusy('retry-extract')
+    try {
+      const r = await fetch(`${BACKEND}/api/material/retry`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ material_id: materialId }),
+      })
+      const j = await r.json()
+      if (j.ok) { emit(`重新提取知识 · ${materialId}（后台进行中）`, <PsychologyRounded />); loadState() }
+      else emit(`重试失败：${j.error ?? '后端不可达'}`, <ErrorOutlineRounded />)
+    } finally { setBusy(null) }
+  }
+  const confirmRemoveMaterial = async () => {
+    if (!removeTarget) return
+    const r = await callTool('remove_material', { material_id: removeTarget.material_id, confirmed: true })
+    if (r?.ok) emit(`素材已删除 · ${r.title}（移除 ${r.removed_facts} 条事实，${r.impact === 'chained' ? '下游需重做' : '已恢复初始'}）`, <DeleteOutlineRounded />)
+    else emit(`删除失败：${r?.error ?? '未知错误'}`, <ErrorOutlineRounded />)
+    setRemoveTarget(null)
+  }
+  const proposeOutline = async (strategy: string) => {
+    setBusy('outline')
+    const r = await callTool('propose_outline', { strategy })
+    if (r?.ok) emit(`大纲提案已生成 · ${strategy}（1 版）`, <DescriptionRounded />)
     else emit(`生成失败：${r?.error ?? '未知错误'}`, <ErrorOutlineRounded />)
+    setBusy(null)
   }
   const selectedAudio = (proj?.audio_segments ?? []).find((s) => s.step_id === selected)
   const generateVoice = async () => {
+    setBusy('audio')
     const r = await callTool('generate_audio', { step_id: selected })
-    if (r?.ok) emit(`Audio generated · ${r.artifact_id} v${r.version}`, <GraphicEqRounded />)
+    if (r?.ok) emit(`配音已生成 · ${r.artifact_id} v${r.version}`, <GraphicEqRounded />)
     else emit(`生成失败：${r?.error ?? '未知错误'}`, <ErrorOutlineRounded />)
+    setBusy(null)
   }
   const selectedSubtitle = (proj?.subtitle_segments ?? []).find((s) => s.step_id === selected)
   const generateSubtitle = async () => {
+    setBusy('subtitle')
     const r = await callTool('generate_subtitle', { step_id: selected })
-    if (r?.ok) emit(`Subtitle generated · ${r.artifact_id} v${r.version}`, <SubtitlesRounded />)
+    if (r?.ok) emit(`字幕已生成 · ${r.artifact_id} v${r.version}`, <SubtitlesRounded />)
     else emit(`生成失败：${r?.error ?? '未知错误'}`, <ErrorOutlineRounded />)
+    setBusy(null)
   }
   const viewSrt = async () => {
     if (!selectedSubtitle) return
@@ -381,24 +833,28 @@ function App() {
   }
   const fmtSec = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`
   const chooseVoice = async () => {
+    setBusy('voice')
     const r = await callTool('propose_voice_identity', {})
     if (r?.need_user_confirm) { setVoiceCands(r.candidates ?? []); setVoiceOpen(true) }
     else emit(`声音候选失败：${r?.error ?? '后端不可达'}`, <ErrorOutlineRounded />)
+    setBusy(null)
   }
   const confirmVoice = async (c: Candidate) => {
     const r = await callTool('accept_voice_identity', { proposal_id: 'cr_voice_identity', voice_id: c.voice_id, confirmed: true })
-    if (r?.ok) emit(`Voice Identity accepted · ${c.persona}`, <GraphicEqRounded />)
+    if (r?.ok) emit(`声音身份已选择 · ${c.persona}`, <GraphicEqRounded />)
     else emit(`确认失败：${r?.error ?? '未知错误'}`, <ErrorOutlineRounded />)
     setVoiceOpen(false)
   }
   const chooseVisual = async () => {
+    setBusy('visual')
     const r = await callTool('propose_visual_direction', {})
     if (r?.need_user_confirm) { setVisualCands(r.candidates ?? []); setVisualOpen(true) }
     else emit(`视觉候选失败：${r?.error ?? '未知错误'}`, <ErrorOutlineRounded />)
+    setBusy(null)
   }
   const confirmVisual = async (c: Candidate) => {
     const r = await callTool('accept_visual_direction', { proposal_id: 'cr_visual_direction', style: c.style, confirmed: true })
-    if (r?.ok) emit(`Visual Direction accepted · ${c.style}`, <VisibilityRounded />)
+    if (r?.ok) emit(`视觉方向已选择 · ${c.style}`, <VisibilityRounded />)
     else emit(`确认失败：${r?.error ?? '未知错误'}`, <ErrorOutlineRounded />)
     setVisualOpen(false)
   }
@@ -409,17 +865,81 @@ function App() {
   useEffect(() => { if (live) loadProjects() }, [live, loadProjects])
   const switchProject = async (path: string, name: string) => {
     const r = await callTool('open_project', { workspace_path: path })
-    if (r?.ok) { setProject(name); emit(`SessionResumed · ${name}`, <DescriptionRounded />) }
+    if (r?.ok) { setProject(name); emit(`会话恢复 · ${name}`, <DescriptionRounded />) }
     else emit(`切换项目失败：${r?.error ?? '未知错误'}`, <ErrorOutlineRounded />)
     setProjectAnchor(null)
   }
   const createProject = async () => {
     if (!projectName.trim()) return
     const r = await callTool('create_project', { project_name: projectName.trim() })
-    if (r?.ok) { setProject(r.project_name); emit(`ProjectCreated · ${r.project_name}`, <TaskAltRounded />); loadProjects() }
+    if (r?.ok) { setProject(r.project_name); emit(`项目已创建 · ${r.project_name}`, <TaskAltRounded />); loadProjects() }
     else emit(`创建失败：${r?.error ?? '未知错误'}`, <ErrorOutlineRounded />)
     setCreateOpen(false); setProjectName('')
   }
-  return <Box sx={{ minHeight: '100vh', bgcolor: '#f8f9fc', color: '#242938' }}><Box component="header" sx={{ height: 66, px: { xs: 2, md: 4 }, display: 'flex', alignItems: 'center', justifyContent: 'space-between', bgcolor: 'rgba(255,255,255,.86)', borderBottom: '1px solid #e9ebf2', backdropFilter: 'blur(16px)', position: 'sticky', top: 0, zIndex: 5 }}><Stack direction="row" spacing={{ xs: 1.5, md: 4 }} alignItems="center"><Stack direction="row" spacing={1.1} alignItems="center"><Box sx={{ width: 29, height: 29, borderRadius: 2, bgcolor: '#6366f1', color: 'white', display: 'grid', placeItems: 'center' }}><PlayArrowRounded sx={{ fontSize: 18 }} /></Box><Typography sx={{ fontWeight: 900, letterSpacing: -.5, fontSize: { xs: 14, md: 16 } }}>CodeNarrator</Typography></Stack><Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', md: 'block' }, height: 27 }} /><Button endIcon={<ArrowDropDownRounded />} onClick={(event) => setProjectAnchor(event.currentTarget)} sx={{ color: '#555e72', fontWeight: 700, textTransform: 'none', minWidth: 0, maxWidth: { xs: 170, md: 'none' }, overflow: 'hidden', whiteSpace: 'nowrap' }}>{project}</Button><Menu anchorEl={projectAnchor} open={Boolean(projectAnchor)} onClose={() => setProjectAnchor(null)}>{projects.map((p) => <MenuItem key={p.workspace_path} onClick={() => switchProject(p.workspace_path, p.name)}>{p.name}</MenuItem>)}<Divider sx={{ my: .5 }} /><MenuItem onClick={() => { setProjectAnchor(null); setCreateOpen(true) }}><strong>＋</strong>&nbsp; 新建项目</MenuItem></Menu></Stack><Stack direction="row" spacing={1.2} alignItems="center"><IconButton size="small" onClick={() => emit('Notification 查看已打开', <NotificationsNoneRounded />)} sx={{ color: '#82899a' }}><NotificationsNoneRounded /></IconButton><Avatar sx={{ width: 32, height: 32, bgcolor: '#252a3c', fontSize: 12, fontWeight: 800 }}>L</Avatar></Stack></Box><Box sx={{ px: { xs: 2, md: 4 }, pt: 2.3, pb: 4 }}><Tabs value={view} onChange={(_, value: View) => setView(value)} sx={{ minHeight: 42, '& .MuiTabs-indicator': { height: 3, borderRadius: 3, bgcolor: '#6366f1' }, '& .MuiTab-root': { minHeight: 42, px: { xs: 1.2, md: 2 }, mr: { xs: .3, md: 1 }, color: '#8a91a0', fontWeight: 700, textTransform: 'none', fontSize: 13 }, '& .Mui-selected': { color: '#4e5ac3 !important' } }}><Tab value="overview" icon={<LayersRounded sx={{ fontSize: 18 }} />} iconPosition="start" label="Overview" /><Tab value="review" icon={<EditNoteRounded sx={{ fontSize: 18 }} />} iconPosition="start" label="Step Review" /><Tab value="scene" icon={<VideoCameraBackRounded sx={{ fontSize: 18 }} />} iconPosition="start" label="Scene Preview" /></Tabs><Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1fr) 282px' }, maxWidth: 1520, mx: 'auto', mt: 2.2, border: '1px solid #e7e9f0', borderRadius: 4, overflow: 'hidden', bgcolor: 'rgba(255,255,255,.48)', minHeight: 680 }}><Box sx={{ p: { xs: 2.2, md: 3.5 }, minWidth: 0 }}>{view === 'overview' && <Overview emit={emit} proj={proj} onPickUpload={onPickUpload} onReference={onReference} onSkipMaterial={(id) => materialAction(id, 'skip')} onAcceptOutline={acceptOutline} onRejectOutline={rejectOutline} onProposeOutline={proposeOutline} />}{view === 'review' && <Box><SectionHeading eyebrow="Content review · 02" title="Step Review" detail="审阅器：只读查看 narration、visual intent 与 duration。" action={<Chip label="无直接编辑" sx={{ bgcolor: '#f3f5f8', color: '#6b7280' }} />} /><Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(300px,.9fr) minmax(380px,1.1fr)' }, gap: 2.2 }}><Stack spacing={1.4} sx={{ maxHeight: { lg: 'calc(100vh - 235px)' }, overflowY: { lg: 'auto' }, pr: { lg: 1 }, '&::-webkit-scrollbar': { width: 6 }, '&::-webkit-scrollbar-thumb': { bgcolor: '#d5d8e3', borderRadius: 3 } }}>{stepCards.map((step) => <Box key={step.id}><StepCard step={step} selected={selected === step.id} onSelect={() => setSelected(step.id)} onRevision={() => openRevision(step.id)} onApprove={() => { setSelected(step.id); setConfirm('approve') }} pending={pendingRevisionSteps.has(step.id)} /></Box>)}</Stack><Paper variant="outlined" sx={{ p: { xs: 1.5, md: 2.2 }, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.65)', height: 'fit-content' }}><Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}><Box><Typography sx={{ fontWeight: 800 }}>Preview Canvas</Typography><Typography variant="caption" color="text.secondary">当前选中 Step {selected} · 只读观察</Typography></Box><Tooltip title="M1 禁止画面直接操作"><VisibilityRounded sx={{ color: '#7e8799' }} /></Tooltip></Stack><PreviewCanvas step={selected} compact /><Alert icon={<WarningAmberRounded fontSize="small" />} severity="warning" sx={{ mt: 2, borderRadius: 2.5 }}>Step 003 有 stale / rewrite_requested 投影，需确认重写。</Alert></Paper></Box></Box>}{view === 'scene' && <Box><SectionHeading eyebrow="Observation mode · 03" title="Scene Preview" detail="单步画面观察；无 Timeline、无场景编辑。" action={<Chip icon={<VisibilityRounded />} label="只读观察" sx={{ bgcolor: '#eef0ff', color: '#5965c7', fontWeight: 700 }} />} /><Paper variant="outlined" sx={{ p: { xs: 1.5, md: 3.5 }, borderRadius: 4, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.65)' }}><Box sx={{ maxWidth: 850, mx: 'auto' }}><Stack direction="row" spacing={1} sx={{ mb: 1.5 }}><Typography variant="body2" color="text.secondary">选择单步：</Typography>{steps.map((step) => <Button key={step.id} size="small" variant={selected === step.id ? 'contained' : 'outlined'} onClick={() => setSelected(step.id)} sx={{ minWidth: 54, bgcolor: selected === step.id ? '#626ed1' : undefined }}>Step {step.id}</Button>)}</Stack><PreviewCanvas step={selected} /><Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1} sx={{ mt: 2.5 }}><Box><Typography sx={{ fontWeight: 800 }}>Scene · 关联 Step {selected}</Typography><Typography variant="body2" color="text.secondary" sx={{ mt: .5 }}>当前渲染版本 v1.2 · AI 示意模式</Typography></Box><Stack direction="row" spacing={1} alignItems="center"><StatusChip label="ready" tone="success" /><Button size="small" startIcon={<EditNoteRounded />} onClick={() => openRevision(selected)} sx={{ color: '#626ed1' }}>Request Revision</Button></Stack></Stack><Divider sx={{ my: 2.5 }} /><Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }}><Box sx={{ width: 38, height: 38, borderRadius: 2, bgcolor: '#fff0f0', color: '#d35661', display: 'grid', placeItems: 'center' }}><ErrorOutlineRounded /></Box><Box sx={{ flex: 1 }}><Typography sx={{ fontSize: 13, fontWeight: 700 }}>缺少架构图 · AssetRequirement</Typography><Typography variant="caption" color="text.secondary">该素材需要处理，场景当前仍显示占位符。</Typography></Box><Button size="small" variant="outlined" onClick={() => setView('overview')} sx={{ borderColor: '#dfe2f0', color: '#626ed1' }}>前往 Overview 处理</Button></Stack><Divider sx={{ my: 2.5 }} /><Stack direction="row" justifyContent="space-between" alignItems="center"><Box><Typography sx={{ fontWeight: 800 }}>Voice Identity</Typography>{proj?.voice_identity ? <Typography variant="caption" color="text.secondary">{proj.voice_identity.identity.persona} · {proj.voice_identity.identity.voice_id}{Object.keys(proj.voice_identity.expressions).length > 0 && ` · ${Object.keys(proj.voice_identity.expressions).length} 处情绪覆盖`}</Typography> : <Typography variant="caption" color="text.secondary">尚未选择声音身份——Human 决策（M3 Demo Moment）</Typography>}</Box><Button size="small" variant="outlined" startIcon={<GraphicEqRounded />} onClick={chooseVoice} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>Choose Voice</Button></Stack><Divider sx={{ my: 2.5 }} /><Stack direction="row" justifyContent="space-between" alignItems="center"><Box><Typography sx={{ fontWeight: 800 }}>Visual Direction</Typography>{proj?.visual_direction ? <Typography variant="caption" color="text.secondary">{proj.visual_direction.style} · {proj.visual_direction.desc}</Typography> : <Typography variant="caption" color="text.secondary">尚未选择视觉方向——依赖 confirmed Scene（C-036 锚点）</Typography>}</Box><Button size="small" variant="outlined" startIcon={<VisibilityRounded />} onClick={chooseVisual} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>Choose Style</Button></Stack><Divider sx={{ my: 2.5 }} /><Stack direction="row" justifyContent="space-between" alignItems="center"><Box><Typography sx={{ fontWeight: 800 }}>Voice · Step {selected}</Typography>{selectedAudio ? <Typography variant="caption" color="text.secondary">Expected {selectedAudio.expected}s / Actual {selectedAudio.actual}s · {selectedAudio.voice_id}</Typography> : <Typography variant="caption" color="text.secondary">尚未生成声音——Generate Voice 生成 TTS 音频（Storyboard → Media 第一条生产链）</Typography>}</Box><Button size="small" variant="contained" startIcon={<GraphicEqRounded />} onClick={generateVoice} sx={{ bgcolor: '#626ed1' }}>Generate Voice</Button></Stack>{selectedAudio && <Box sx={{ mt: 1.5, borderRadius: 2.5, bgcolor: '#f4f6fb', p: 1.5 }}><audio controls src={`${BACKEND}/api/media/${selectedAudio.path}`} style={{ width: '100%' }} /></Box>}<Divider sx={{ my: 2.5 }} /><Stack direction="row" justifyContent="space-between" alignItems="center"><Box><Typography sx={{ fontWeight: 800 }}>Subtitle · Step {selected}</Typography>{selectedSubtitle ? <Typography variant="caption" color="text.secondary">字幕已生成 · {selectedSubtitle.segment_count} 段 · {fmtSec(selectedSubtitle.start)}–{fmtSec(selectedSubtitle.end)} · {selectedSubtitle.format.toUpperCase()}</Typography> : <Typography variant="caption" color="text.secondary">尚未生成字幕——Generate Subtitle 从音频边界派生（SentenceBoundary 唯一时间源，纯格式转换）</Typography>}</Box><Stack direction="row" spacing={1}>{selectedSubtitle && <Button size="small" variant="outlined" startIcon={<VisibilityRounded />} onClick={viewSrt} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>View SRT</Button>}<Button size="small" variant="contained" startIcon={<SubtitlesRounded />} onClick={generateSubtitle} sx={{ bgcolor: '#626ed1' }}>Generate Subtitle</Button></Stack></Stack></Box></Paper></Box>}</Box><ActivityStream activities={streamEvents} /></Box></Box><Dialog open={revisionStep !== null && !revisionPreview} onClose={() => setRevisionStep(null)} fullWidth maxWidth="sm"><DialogTitle sx={{ fontWeight: 800 }}>Revision Request · Step {revisionStep}</DialogTitle><DialogContent><Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>输入修改意图与约束；这不是内容编辑框。</Typography><TextField autoFocus fullWidth multiline minRows={4} placeholder="例如：更口语化，并压缩到 6 秒。" value={intent} onChange={(event) => setIntent(event.target.value)} /></DialogContent><DialogActions><Button onClick={() => setRevisionStep(null)}>取消</Button><Button variant="contained" startIcon={<SendRounded />} onClick={submitRevision} disabled={!intent.trim()} sx={{ bgcolor: '#626ed1' }}>生成候选并查看影响</Button></DialogActions></Dialog><Dialog open={revisionStep !== null && revisionPreview} onClose={() => setRevisionStep(null)} fullWidth maxWidth="sm"><DialogTitle sx={{ fontWeight: 800 }}>Change Preview · Step {revisionStep}</DialogTitle><DialogContent><ChangePreviewPanel stepId={revisionStep ?? ''} onCancel={() => setRevisionStep(null)} onConfirm={confirmRevision} onRegenerate={submitRevision} payload={proposal?.payload} validation={proposal?.validation} impact={proposal?.impact_set?.map(i => `${i.charAt(0).toUpperCase()}${i.slice(1)} · ${impactLabels[i] ?? i}`) ?? impactSet} /></DialogContent></Dialog><input ref={fileInputRef} type="file" style={{ display: 'none' }} onChange={onFileChosen} /><Dialog open={confirm === 'material'} onClose={() => setConfirm(null)}><DialogTitle>确认上传 human 素材</DialogTitle><DialogContent><Typography color="text.secondary">{uploadTarget ? `上传 ${uploadTarget.file.name} → workspace/assets/，请求转 resolved。` : '上传动作需要确认。'}</Typography></DialogContent><DialogActions><Button onClick={() => setConfirm(null)}>取消</Button><Button variant="contained" onClick={uploadFile} sx={{ bgcolor: '#626ed1' }}>确认上传</Button></DialogActions></Dialog><Dialog open={confirm === 'reference'} onClose={() => setConfirm(null)} fullWidth maxWidth="sm"><DialogTitle>提供示意（Reference）</DialogTitle><DialogContent><Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>补充描述 / URL / 示例说明——这是人类补充信息，不创建素材资产（P1 契约）。</Typography><TextField autoFocus fullWidth multiline minRows={3} placeholder="例如：类似工业机械臂结构图，参考 https://…" value={refNote} onChange={(event) => setRefNote(event.target.value)} /></DialogContent><DialogActions><Button onClick={() => setConfirm(null)}>取消</Button><Button variant="contained" onClick={confirmReference} disabled={!refNote.trim()} sx={{ bgcolor: '#626ed1' }}>记录示意</Button></DialogActions></Dialog><Dialog open={confirm === 'approve'} onClose={() => setConfirm(null)}><DialogTitle>确认批准 Step {selected}</DialogTitle><DialogContent><Typography color="text.secondary">确认操作将提交 Approval Confirmation（step 状态转移 draft → approved，不产生新版本）；已确认步若被波及，会显示待确认重写。</Typography></DialogContent><DialogActions><Button onClick={() => setConfirm(null)}>取消</Button><Button variant="contained" onClick={confirmApprove} sx={{ bgcolor: '#626ed1' }}>确认批准</Button></DialogActions></Dialog><Dialog open={createOpen} onClose={() => setCreateOpen(false)}><DialogTitle>新建项目</DialogTitle><DialogContent><Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>输入项目名称——Bootstrap 将经 ProjectService 初始化 workspace 骨架（Runtime 初始化，非向导）。</Typography><TextField autoFocus fullWidth label="项目名称" value={projectName} onChange={(event) => setProjectName(event.target.value)} /></DialogContent><DialogActions><Button onClick={() => setCreateOpen(false)}>取消</Button><Button variant="contained" onClick={createProject} disabled={!projectName.trim()} sx={{ bgcolor: '#626ed1' }}>创建项目</Button></DialogActions></Dialog><Dialog open={srtOpen} onClose={() => setSrtOpen(false)} fullWidth maxWidth="sm"><DialogTitle>SRT · Step {selected}<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>只读查看 · 无字幕编辑（M4 范围）</Box></DialogTitle><DialogContent><Box component="pre" sx={{ fontFamily: 'Consolas, monospace', fontSize: 12.5, bgcolor: '#f4f6fb', borderRadius: 2, p: 2, m: 0, whiteSpace: 'pre-wrap', maxHeight: 380, overflowY: 'auto' }}>{srtText}</Box></DialogContent><DialogActions><Button onClick={() => setSrtOpen(false)}>关闭</Button></DialogActions></Dialog><Dialog open={voiceOpen} onClose={() => setVoiceOpen(false)} fullWidth maxWidth="sm"><DialogTitle>Voice Identity · 选择声音身份<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>创作决策 · Human 选择</Box></DialogTitle><DialogContent><Stack spacing={1.2}>{voiceCands.map((c) => <Paper key={c.voice_id} variant="outlined" sx={{ p: 1.6, borderRadius: 2.5, borderColor: '#e5e8f0' }}><Stack direction="row" justifyContent="space-between" alignItems="center"><Box><Typography sx={{ fontWeight: 700, fontSize: 13.5 }}>{c.persona}</Typography><Typography variant="caption" color="text.secondary">{c.voice_id} · {c.desc}</Typography></Box><Button size="small" variant="contained" onClick={() => confirmVoice(c)} sx={{ bgcolor: '#626ed1' }}>采用</Button></Stack></Paper>)}</Stack></DialogContent></Dialog><Dialog open={visualOpen} onClose={() => setVisualOpen(false)} fullWidth maxWidth="sm"><DialogTitle>Visual Direction · 选择视觉方向<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>依赖 confirmed Scene（C-036）</Box></DialogTitle><DialogContent><Stack spacing={1.2}>{visualCands.map((c) => <Paper key={c.style} variant="outlined" sx={{ p: 1.6, borderRadius: 2.5, borderColor: '#e5e8f0' }}><Stack direction="row" justifyContent="space-between" alignItems="center"><Box><Typography sx={{ fontWeight: 700, fontSize: 13.5 }}>{c.style}</Typography><Typography variant="caption" color="text.secondary">{c.desc}</Typography></Box><Button size="small" variant="contained" onClick={() => confirmVisual(c)} sx={{ bgcolor: '#626ed1' }}>采用</Button></Stack></Paper>)}</Stack></DialogContent></Dialog></Box>
+  // ── C-038 E1：素材收集（B1 /api/material，provenance：不暴露本地路径）──
+  const submitMaterial = async () => {
+    const fd = new FormData()
+    if (materialFile) fd.append('file', materialFile)
+    else if (materialUrl.trim()) fd.append('url', materialUrl.trim())
+    else return
+    setBusy('material')
+    try {
+      const r = await fetch(`${BACKEND}/api/material`, { method: 'POST', body: fd })
+      const j = await r.json()
+      if (j.ok) { emit(`素材已收集 · ${j.title}（知识后台提取中）`, <AddPhotoAlternateRounded />); loadState() }
+      else emit(`素材收集失败：${j.error ?? '未知错误'}`, <ErrorOutlineRounded />)
+    } catch { emit('后端不可达：素材收集失败', <ErrorOutlineRounded />) }
+    setBusy(null); setMaterialOpen(false); setMaterialUrl(''); setMaterialFile(null)
+  }
+  // ── C-038 E2：生成脚本（前置：大纲已确认）──
+  const generateScript = async () => {
+    setBusy('script')
+    const r = await callTool('write_script')
+    if (r?.ok) emit(`脚本已生成 · v${r.version}`, <EditNoteRounded />)
+    else emit(`脚本生成失败：${r?.error ?? '未知错误'}`, <ErrorOutlineRounded />)
+    setBusy(null)
+  }
+  // ── C-038 E3：场景生成与确认（Scene 独立 Decision Surface，C-031）──
+  // 场景缺失 / 失效 / 不属于选中步 → 可生成（单场景资产按步覆盖，C-036 重新确认）
+  const selectedStep = (proj?.steps ?? []).find((s) => s.id === selected)
+  const sceneForSelected = !!(proj?.scene && proj.scene.step_id === selected && proj.scene_html)
+  const sceneNote = proj?.scene
+    ? (proj.scene.step_id === selected ? `场景 · Step ${proj.scene.step_id}` : `场景属于 Step ${proj.scene.step_id}——为该步生成场景后此处显示真实画面`)
+    : '尚无场景——生成后此处显示真实画面'
+  const sceneGenerateable = !!(proj && proj.assets.some(a => a.artifact_id === 'script') && (!proj.scene || proj.scene.stale || proj.scene.step_id !== selected))
+  const proposeScene = async () => {
+    setBusy('scene')
+    const r = await callTool('propose_scene', { step_id: selected })
+    if (r?.need_user_confirm) {
+      setSceneProposal({ proposal_id: r.proposal_id, type: r.scene?.type ?? '', purpose: r.scene?.purpose ?? '', selection: r.selection })
+      setSceneOpen(true)
+    } else emit(`场景候选失败：${r?.error ?? '未知错误'}`, <ErrorOutlineRounded />)
+    setBusy(null)
+  }
+  const confirmScene = async () => {
+    if (!sceneProposal) return
+    const r = await callTool('accept_scene', { proposal_id: sceneProposal.proposal_id, confirmed: true })
+    if (r?.ok) emit(`场景已确认 · v${r.version}`, <VideoCameraBackRounded />)
+    else emit(`场景确认失败：${r?.error ?? '未知错误'}`, <ErrorOutlineRounded />)
+    setSceneOpen(false); setSceneProposal(null)
+  }
+  // ── C-038 E4：导出（高风险两段式：propose → 确认 → apply，E-001~E-005）──
+  const proposeFinalize = async () => {
+    setBusy('finalize')
+    const r = await callTool('propose_finalize')
+    if (r?.need_user_confirm) {
+      setFinalizeInfo({ proposal_id: r.proposal_id, summary: r.summary ?? '', risk: r.risk ?? 'high', dependencies: r.dependencies ?? [] })
+      setFinalizeOpen(true)
+    } else emit(`导出方案失败：${r?.error ?? '未知错误'}`, <ErrorOutlineRounded />)
+    setBusy(null)
+  }
+  const confirmFinalize = async () => {
+    if (!finalizeInfo) return
+    const r = await callTool('apply_finalize', { proposal_id: finalizeInfo.proposal_id, confirmed: true })
+    if (r?.ok) emit(`已导出 · final v${r.version}`, <CheckCircleRounded />)
+    else emit(`导出失败：${r?.error ?? '未知错误'}`, <ErrorOutlineRounded />)
+    setFinalizeOpen(false); setFinalizeInfo(null)
+  }
+  return <Box sx={{ height: '100vh', display: 'flex', flexDirection: 'column', bgcolor: '#f8f9fc', color: '#242938', overflow: 'hidden' }}><Box component="header" sx={{ height: 66, px: { xs: 2, md: 4 }, display: 'flex', alignItems: 'center', justifyContent: 'space-between', bgcolor: 'rgba(255,255,255,.86)', borderBottom: '1px solid #e9ebf2', backdropFilter: 'blur(16px)', flexShrink: 0 }}><Stack direction="row" spacing={{ xs: 1.5, md: 4 }} alignItems="center"><Stack direction="row" spacing={1.1} alignItems="center"><Box sx={{ width: 29, height: 29, borderRadius: 2, bgcolor: '#6366f1', color: 'white', display: 'grid', placeItems: 'center' }}><PlayArrowRounded sx={{ fontSize: 18 }} /></Box><Typography sx={{ fontWeight: 900, letterSpacing: -.5, fontSize: { xs: 14, md: 16 } }}>CodeNarrator</Typography></Stack><Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', md: 'block' }, height: 27 }} /><Button endIcon={<ArrowDropDownRounded />} onClick={(event) => setProjectAnchor(event.currentTarget)} sx={{ color: '#555e72', fontWeight: 700, textTransform: 'none', minWidth: 0, maxWidth: { xs: 170, md: 'none' }, overflow: 'hidden', whiteSpace: 'nowrap' }}>{project}</Button><Menu anchorEl={projectAnchor} open={Boolean(projectAnchor)} onClose={() => setProjectAnchor(null)}>{projects.map((p) => <MenuItem key={p.workspace_path} onClick={() => switchProject(p.workspace_path, p.name)}>{p.name}</MenuItem>)}<Divider sx={{ my: .5 }} /><MenuItem onClick={() => { setProjectAnchor(null); setCreateOpen(true) }}><strong>＋</strong>&nbsp; 新建项目</MenuItem></Menu></Stack><Stack direction="row" spacing={1.2} alignItems="center"><IconButton size="small" onClick={() => emit('通知查看已打开', <NotificationsNoneRounded />)} sx={{ color: '#82899a' }}><NotificationsNoneRounded /></IconButton><Avatar sx={{ width: 32, height: 32, bgcolor: '#252a3c', fontSize: 12, fontWeight: 800 }}>L</Avatar></Stack></Box><Box sx={{ flex: 1, minHeight: 0, display: 'flex' }}><Box component="nav" aria-label="工作区导航" sx={{ width: { xs: 68, md: 84 }, flexShrink: 0, borderRight: '1px solid #e9ebf2', bgcolor: 'rgba(255,255,255,.86)', py: 2, px: 1, display: 'flex', flexDirection: 'column', gap: .6 }}>{([['overview', '总览', <LayersRounded sx={{ fontSize: 19 }} />], ['review', '步骤审阅', <EditNoteRounded sx={{ fontSize: 19 }} />], ['scene', '场景预览', <VideoCameraBackRounded sx={{ fontSize: 19 }} />], ['script', '剧本工作台', <AutoAwesomeRounded sx={{ fontSize: 19 }} />]] as [View, string, ReactNode][]).map(([key, label, icon]) => <Button key={key} fullWidth onClick={() => setView(key)} sx={{ borderRadius: 2, px: .6, py: 1.1, display: 'flex', flexDirection: 'column', gap: .45, minWidth: 0, textTransform: 'none', color: view === key ? '#4e5ac3' : '#7c8496', bgcolor: view === key ? '#eef0ff' : 'transparent', fontWeight: 700, '&:hover': { bgcolor: view === key ? '#e6e9ff' : '#f3f5f9' } }}><Box component="span" sx={{ display: 'grid', placeItems: 'center' }}>{icon}</Box><Typography sx={{ fontSize: 10.5, fontWeight: 700, lineHeight: 1.2 }}>{label}</Typography></Button>)}</Box><Box sx={{ flex: 1, minWidth: 0, overflowY: 'auto', px: { xs: 2.2, md: 3.2 }, py: 2.6 }}><Box sx={{ p: { xs: 2.2, md: 3.5 }, minWidth: 0 }}>{view === 'overview' && <Overview emit={emit} proj={proj} busy={busy} onNavigate={setView} onPickUpload={onPickUpload} onReference={onReference} onSkipMaterial={(id) => materialAction(id, 'skip')} onAcceptOutline={acceptOutline} onRejectOutline={rejectOutline} onProposeOutline={proposeOutline} onAddMaterial={() => setMaterialOpen(true)} onReviewFact={reviewFact} onRemoveMaterial={askRemoveMaterial} onRetryExtraction={retryExtraction} onGenerateScript={generateScript} onGenerateScene={() => setView('scene')} onProposeFinalize={proposeFinalize} />}{view === 'review' && <Box><SectionHeading eyebrow="内容审阅 · 02" title="步骤审阅" detail="审阅器：只读查看旁白、视觉意图与时长。" action={<Chip label="无直接编辑" sx={{ bgcolor: '#f3f5f8', color: '#6b7280' }} />} /><Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(300px,.9fr) minmax(380px,1.1fr)' }, gap: 2.2 }}><Stack spacing={1.4} sx={{ maxHeight: { lg: 'calc(100vh - 285px)' }, overflowY: { lg: 'auto' }, pr: { lg: 1 }, '&::-webkit-scrollbar': { width: 6 }, '&::-webkit-scrollbar-thumb': { bgcolor: '#d5d8e3', borderRadius: 3 } }}>{stepCards.length ? stepCards.map((step) => <Box key={step.id}><StepCard step={step} selected={selected === step.id} onSelect={() => setSelected(step.id)} onRevision={() => openRevision(step.id)} onApprove={() => { setSelected(step.id); setConfirm('approve') }} pending={pendingRevisionSteps.has(step.id)} /></Box>) : <Paper variant="outlined" sx={{ p: 2.2, borderRadius: 3, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.65)' }}><Typography sx={{ fontWeight: 800 }}>尚无脚本步骤</Typography><Typography variant="body2" color="text.secondary" sx={{ mt: .6, lineHeight: 1.6 }}>先在总览页完成「素材 → 大纲候选 → 生成脚本」，这里才会出现可审阅的步骤。</Typography></Paper>}</Stack><Paper variant="outlined" sx={{ p: { xs: 1.5, md: 2.2 }, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.65)', height: 'fit-content' }}><Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}><Box><Typography sx={{ fontWeight: 800 }}>预览画布</Typography><Typography variant="caption" color="text.secondary">当前选中 Step {selected} · 只读观察</Typography></Box><Tooltip title="M1 禁止画面直接操作"><VisibilityRounded sx={{ color: '#7e8799' }} /></Tooltip></Stack>{sceneForSelected ? <PreviewCanvas step={selected} compact html={proj.scene_html} /> : <PreviewCanvas step={selected} compact note={sceneNote}>{selectedStep && <StepIntentPreview step={selectedStep} note={sceneNote} />}</PreviewCanvas>}{proj?.stale_view.includes('script') ? <Alert icon={<WarningAmberRounded fontSize="small" />} severity="warning" sx={{ mt: 2, borderRadius: 2.5 }}>脚本已失效——素材变化导致依赖失效，需重新生成。</Alert> : null}</Paper></Box></Box>}{view === 'scene' && <Box><SectionHeading eyebrow="观察模式 · 03" title="场景预览" detail="每步一场景：选择脚本步骤，查看该步骤的画面渲染。" action={<Chip icon={<VisibilityRounded />} label="只读观察" sx={{ bgcolor: '#eef0ff', color: '#5965c7', fontWeight: 700 }} />} /><Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1.3fr) minmax(330px, .7fr)' }, gap: 2.2, alignItems: 'start' }}><Paper variant="outlined" sx={{ p: { xs: 1.5, md: 2.6 }, borderRadius: 4, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.65)' }}><Stack direction="row" spacing={1} sx={{ mb: 1.5 }} alignItems="center"><Typography variant="body2" color="text.secondary">选择单步：</Typography>{(proj?.steps ?? []).map((step) => <Button key={step.id} size="small" variant={selected === step.id ? 'contained' : 'outlined'} onClick={() => setSelected(step.id)} sx={{ minWidth: 54, bgcolor: selected === step.id ? '#626ed1' : undefined }}>{step.id}</Button>)}{(proj?.steps ?? []).length === 0 && <Typography variant="body2" color="text.secondary" sx={{ ml: 1 }}>尚无步骤——先在总览页完成「大纲候选 → 生成脚本」。</Typography>}<Box sx={{ flex: 1 }} />{sceneGenerateable && <Button size="small" variant="contained" startIcon={busy === 'scene' ? <CircularProgress size={14} color="inherit" /> : <VideoCameraBackRounded />} onClick={proposeScene} disabled={busy !== null} sx={{ bgcolor: '#626ed1' }}>{busy === 'scene' ? '生成中（LLM 约 10~30 秒）…' : `为 Step ${selected} 生成场景`}</Button>}</Stack>{sceneForSelected ? <PreviewCanvas step={selected} html={proj.scene_html} /> : <PreviewCanvas step={selected} note={sceneNote}>{selectedStep && <StepIntentPreview step={selectedStep} note={sceneNote} />}</PreviewCanvas>}<Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1} sx={{ mt: 2.2 }}><Box><Typography sx={{ fontWeight: 800 }}>Scene · {proj?.scene ? `属于 Step ${proj.scene.step_id}` : `关联 Step ${selected}`}</Typography><Typography variant="body2" color="text.secondary" sx={{ mt: .5 }}>{proj?.scene ? `当前版本 v${proj.scene.version} · ${sceneTypeLabels[proj.scene.type] ?? proj.scene.type}` : '尚未生成场景——为选中步生成后此处显示真实画面'}</Typography></Box><Stack direction="row" spacing={1} alignItems="center">{proj?.scene && <StatusChip label={proj.scene.stale ? 'stale' : 'ready'} tone={proj.scene.stale ? 'warning' : 'success'} />}<Button size="small" startIcon={<EditNoteRounded />} onClick={() => openRevision(selected)} disabled={busy !== null} sx={{ color: '#626ed1' }}>请求修订</Button></Stack></Stack><Divider sx={{ my: 2 }} />{(proj?.asset_requirements ?? []).map((req) => <Stack key={req.asset_id} direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} sx={{ mb: 1.4 }}><Box sx={{ width: 38, height: 38, borderRadius: 2, bgcolor: '#fff0f0', color: '#d35661', display: 'grid', placeItems: 'center', flexShrink: 0 }}><ErrorOutlineRounded /></Box><Box sx={{ flex: 1 }}><Typography sx={{ fontSize: 13, fontWeight: 700 }}>需要素材：{req.description}</Typography><Typography variant="caption" color="text.secondary">引用自 Scene {req.referenced_by.join(', ')}——未响应时场景显示占位符。</Typography></Box><Button size="small" variant="outlined" onClick={() => setView('overview')} sx={{ borderColor: '#dfe2f0', color: '#626ed1' }}>前往总览处理</Button></Stack>)}</Paper><Stack spacing={1.6} sx={{ minWidth: 0 }}><Paper variant="outlined" sx={{ p: 2, borderRadius: 3, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.65)' }}><Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}><Box sx={{ minWidth: 0 }}><Typography sx={{ fontWeight: 800, fontSize: 13.5 }}>声音身份</Typography>{proj?.voice_identity ? <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>{proj.voice_identity.identity.persona} · {proj.voice_identity.identity.voice_id}{Object.keys(proj.voice_identity.expressions).length > 0 && ` · ${Object.keys(proj.voice_identity.expressions).length} 处情绪覆盖`}</Typography> : <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>尚未选择——人工决策（M3）</Typography>}</Box><Button size="small" variant="outlined" startIcon={busy === 'voice' ? <CircularProgress size={13} color="inherit" /> : <GraphicEqRounded />} onClick={chooseVoice} disabled={busy !== null} sx={{ flexShrink: 0, borderColor: '#dfe2f2', color: '#626ed1' }}>{busy === 'voice' ? '候选生成中…' : '选择'}</Button></Stack></Paper><Paper variant="outlined" sx={{ p: 2, borderRadius: 3, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.65)' }}><Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}><Box sx={{ minWidth: 0 }}><Typography sx={{ fontWeight: 800, fontSize: 13.5 }}>视觉方向</Typography>{proj?.visual_direction ? <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>{proj.visual_direction.style} · {proj.visual_direction.desc}</Typography> : <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>依赖已确认 Scene（C-036 锚点）</Typography>}</Box><Button size="small" variant="outlined" startIcon={busy === 'visual' ? <CircularProgress size={13} color="inherit" /> : <VisibilityRounded />} onClick={chooseVisual} disabled={busy !== null} sx={{ flexShrink: 0, borderColor: '#dfe2f2', color: '#626ed1' }}>{busy === 'visual' ? '候选生成中…' : '选择'}</Button></Stack></Paper><Paper variant="outlined" sx={{ p: 2, borderRadius: 3, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.65)' }}><Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}><Box sx={{ minWidth: 0 }}><Typography sx={{ fontWeight: 800, fontSize: 13.5 }}>配音 · Step {selected}</Typography>{selectedAudio ? <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>预计 {selectedAudio.expected}s / 实际 {selectedAudio.actual}s · {selectedAudio.voice_id}</Typography> : <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>生成配音（TTS 音频；Storyboard → Media 生产链）</Typography>}</Box><Button size="small" variant="contained" startIcon={busy === 'audio' ? <CircularProgress size={13} color="inherit" /> : <GraphicEqRounded />} onClick={generateVoice} disabled={busy !== null} sx={{ flexShrink: 0, bgcolor: '#626ed1' }}>{busy === 'audio' ? '生成中…' : '生成配音'}</Button></Stack>{selectedAudio && <Box sx={{ mt: 1.5, borderRadius: 2.5, bgcolor: '#f4f6fb', p: 1.5 }}><audio controls src={`${BACKEND}/api/media/${selectedAudio.path}`} style={{ width: '100%' }} /></Box>}</Paper><Paper variant="outlined" sx={{ p: 2, borderRadius: 3, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.65)' }}><Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}><Box sx={{ minWidth: 0 }}><Typography sx={{ fontWeight: 800, fontSize: 13.5 }}>字幕 · Step {selected}</Typography>{selectedSubtitle ? <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>{selectedSubtitle.segment_count} 段 · {fmtSec(selectedSubtitle.start)}–{fmtSec(selectedSubtitle.end)} · {selectedSubtitle.format.toUpperCase()}</Typography> : <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>从音频边界派生（唯一时间源）</Typography>}</Box><Stack direction="row" spacing={1} flexShrink={0}>{selectedSubtitle && <Button size="small" variant="outlined" startIcon={<VisibilityRounded />} onClick={viewSrt} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>查看 SRT</Button>}<Button size="small" variant="contained" startIcon={busy === 'subtitle' ? <CircularProgress size={13} color="inherit" /> : <SubtitlesRounded />} onClick={generateSubtitle} disabled={busy !== null} sx={{ bgcolor: '#626ed1' }}>{busy === 'subtitle' ? '生成中…' : '生成字幕'}</Button></Stack></Stack></Paper></Stack></Box></Box>}{view === 'script' && <ScriptWorkspaceView />}</Box></Box><ActivityStream activities={streamEvents} /></Box><Dialog open={revisionStep !== null && !revisionPreview} onClose={() => setRevisionStep(null)} fullWidth maxWidth="sm"><DialogTitle sx={{ fontWeight: 800 }}>修订请求 · Step {revisionStep}</DialogTitle><DialogContent><Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>输入修改意图与约束；这不是内容编辑框。</Typography><TextField autoFocus fullWidth multiline minRows={4} placeholder="例如：更口语化，并压缩到 6 秒。" value={intent} onChange={(event) => setIntent(event.target.value)} /></DialogContent><DialogActions><Button onClick={() => setRevisionStep(null)}>取消</Button><Button variant="contained" startIcon={<SendRounded />} onClick={submitRevision} disabled={!intent.trim()} sx={{ bgcolor: '#626ed1' }}>生成候选并查看影响</Button></DialogActions></Dialog><Dialog open={revisionStep !== null && revisionPreview} onClose={() => setRevisionStep(null)} fullWidth maxWidth="sm"><DialogTitle sx={{ fontWeight: 800 }}>变更预览 · Step {revisionStep}</DialogTitle><DialogContent><ChangePreviewPanel stepId={revisionStep ?? ''} onCancel={() => setRevisionStep(null)} onConfirm={confirmRevision} onRegenerate={submitRevision} payload={proposal?.payload} validation={proposal?.validation} impact={proposal?.impact_set?.map(i => `${i.charAt(0).toUpperCase()}${i.slice(1)} · ${impactLabels[i] ?? i}`) ?? impactSet} /></DialogContent></Dialog><Dialog open={removeTarget !== null} onClose={() => setRemoveTarget(null)}><DialogTitle>删除素材<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>破坏性动作 · 需确认</Box></DialogTitle><DialogContent>{removeTarget && <><Alert icon={<WarningAmberRounded fontSize="small" />} severity={removeTarget.impact === 'chained' ? 'error' : 'warning'} sx={{ borderRadius: 2.5 }}>{removeTarget.impact === 'chained' ? `该素材的 ${removeTarget.removed_facts} 条事实已被大纲引用（${(removeTarget.referenced_by ?? []).join('、')}）——删除后素材、大纲、脚本、场景、配音全部需重做。` : `该素材刚导入，${removeTarget.removed_facts} 条事实尚未进入大纲——删除后素材与事实移除；已生成的大纲需重新生成。`}</Alert><Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>将删除素材「{removeTarget.title}」及其全部事实，此操作不可撤销。</Typography></>}</DialogContent><DialogActions><Button onClick={() => setRemoveTarget(null)}>取消</Button><Button variant="contained" color="error" startIcon={<DeleteOutlineRounded />} onClick={confirmRemoveMaterial}>确认删除</Button></DialogActions></Dialog><input ref={fileInputRef} type="file" style={{ display: 'none' }} onChange={onFileChosen} /><Dialog open={confirm === 'material'} onClose={() => setConfirm(null)}><DialogTitle>确认上传人工素材</DialogTitle><DialogContent><Typography color="text.secondary">{uploadTarget ? `上传 ${uploadTarget.file.name} → workspace/assets/，请求转为已解决。` : '上传动作需要确认。'}</Typography></DialogContent><DialogActions><Button onClick={() => setConfirm(null)}>取消</Button><Button variant="contained" onClick={uploadFile} sx={{ bgcolor: '#626ed1' }}>确认上传</Button></DialogActions></Dialog><Dialog open={confirm === 'reference'} onClose={() => setConfirm(null)} fullWidth maxWidth="sm"><DialogTitle>提供示意</DialogTitle><DialogContent><Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>补充描述 / URL / 示例说明——这是人工补充信息，不创建素材资产（P1 契约）。</Typography><TextField autoFocus fullWidth multiline minRows={3} placeholder="例如：类似工业机械臂结构图，参考 https://…" value={refNote} onChange={(event) => setRefNote(event.target.value)} /></DialogContent><DialogActions><Button onClick={() => setConfirm(null)}>取消</Button><Button variant="contained" onClick={confirmReference} disabled={!refNote.trim()} sx={{ bgcolor: '#626ed1' }}>记录示意</Button></DialogActions></Dialog><Dialog open={confirm === 'approve'} onClose={() => setConfirm(null)}><DialogTitle>确认批准 Step {selected}</DialogTitle><DialogContent><Typography color="text.secondary">确认操作将提交批准确认（Step 状态转移：草稿 → 已批准，不产生新版本）；已批准步若被波及，会显示待确认重写。</Typography></DialogContent><DialogActions><Button onClick={() => setConfirm(null)}>取消</Button><Button variant="contained" onClick={confirmApprove} sx={{ bgcolor: '#626ed1' }}>确认批准</Button></DialogActions></Dialog><Dialog open={createOpen} onClose={() => setCreateOpen(false)}><DialogTitle>新建项目</DialogTitle><DialogContent><Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>输入项目名称——引导程序将经项目服务初始化 workspace 骨架（运行时初始化，非向导）。</Typography><TextField autoFocus fullWidth label="项目名称" value={projectName} onChange={(event) => setProjectName(event.target.value)} /></DialogContent><DialogActions><Button onClick={() => setCreateOpen(false)}>取消</Button><Button variant="contained" onClick={createProject} disabled={!projectName.trim()} sx={{ bgcolor: '#626ed1' }}>创建项目</Button></DialogActions></Dialog><Dialog open={materialOpen} onClose={() => { if (busy !== 'material') setMaterialOpen(false) }} fullWidth maxWidth="sm"><DialogTitle>添加素材<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>素材池入口 · 原始内容不进 LLM 上下文（WF 3.1）</Box></DialogTitle><DialogContent><Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>放入 GitHub 仓库 URL 或 Markdown 直链；或上传本地文件。收集立即完成，知识摘要后台提取（约 10~30 秒，②知识卡会显示进度，可先做别的）。</Typography><TextField fullWidth label="URL（GitHub 仓库 / Markdown 直链）" placeholder="https://github.com/user/repo" value={materialUrl} onChange={(event) => setMaterialUrl(event.target.value)} disabled={materialFile !== null || busy === 'material'} sx={{ mb: 1.5 }} /><Stack direction="row" spacing={1.5} alignItems="center"><Button variant="outlined" startIcon={<AddPhotoAlternateRounded />} onClick={() => materialFileRef.current?.click()} disabled={materialUrl.trim() !== '' || busy === 'material'} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>选择文件</Button>{materialFile && <Typography variant="caption" color="text.secondary">{materialFile.name}</Typography>}{materialFile && <IconButton size="small" onClick={() => setMaterialFile(null)}><CloseRounded fontSize="small" /></IconButton>}</Stack></DialogContent><DialogActions><Button onClick={() => { setMaterialOpen(false); setMaterialUrl(''); setMaterialFile(null) }} disabled={busy !== null}>取消</Button><Button variant="contained" startIcon={busy === 'material' ? <CircularProgress size={14} color="inherit" /> : <AddPhotoAlternateRounded />} onClick={submitMaterial} disabled={busy !== null || (!materialUrl.trim() && !materialFile)} sx={{ bgcolor: '#626ed1' }}>{busy === 'material' ? '正在收集…' : '收集素材'}</Button></DialogActions></Dialog><input ref={materialFileRef} type="file" style={{ display: 'none' }} onChange={(event) => { setMaterialFile(event.target.files?.[0] ?? null); event.target.value = '' }} /><Dialog open={srtOpen} onClose={() => setSrtOpen(false)} fullWidth maxWidth="sm"><DialogTitle>SRT · Step {selected}<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>只读查看 · 无字幕编辑（M4 范围）</Box></DialogTitle><DialogContent><Box component="pre" sx={{ fontFamily: 'Consolas, monospace', fontSize: 12.5, bgcolor: '#f4f6fb', borderRadius: 2, p: 2, m: 0, whiteSpace: 'pre-wrap', maxHeight: 380, overflowY: 'auto' }}>{srtText}</Box></DialogContent><DialogActions><Button onClick={() => setSrtOpen(false)}>关闭</Button></DialogActions></Dialog><Dialog open={voiceOpen} onClose={() => setVoiceOpen(false)} fullWidth maxWidth="sm"><DialogTitle>声音身份 · 选择声音身份<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>创作决策 · 人工选择</Box></DialogTitle><DialogContent><Stack spacing={1.2}>{voiceCands.map((c) => <Paper key={c.voice_id} variant="outlined" sx={{ p: 1.6, borderRadius: 2.5, borderColor: '#e5e8f0' }}><Stack direction="row" justifyContent="space-between" alignItems="center"><Box><Typography sx={{ fontWeight: 700, fontSize: 13.5 }}>{c.persona}</Typography><Typography variant="caption" color="text.secondary">{c.voice_id} · {c.desc}</Typography></Box><Button size="small" variant="contained" onClick={() => confirmVoice(c)} sx={{ bgcolor: '#626ed1' }}>采用</Button></Stack></Paper>)}</Stack></DialogContent></Dialog><Dialog open={visualOpen} onClose={() => setVisualOpen(false)} fullWidth maxWidth="sm"><DialogTitle>视觉方向 · 选择视觉方向<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>依赖已确认 Scene（C-036）</Box></DialogTitle><DialogContent><Stack spacing={1.2}>{visualCands.map((c) => <Paper key={c.style} variant="outlined" sx={{ p: 1.6, borderRadius: 2.5, borderColor: '#e5e8f0' }}><Stack direction="row" justifyContent="space-between" alignItems="center"><Box><Typography sx={{ fontWeight: 700, fontSize: 13.5 }}>{c.style}</Typography><Typography variant="caption" color="text.secondary">{c.desc}</Typography></Box><Button size="small" variant="contained" onClick={() => confirmVisual(c)} sx={{ bgcolor: '#626ed1' }}>采用</Button></Stack></Paper>)}</Stack></DialogContent></Dialog><Dialog open={sceneOpen} onClose={() => setSceneOpen(false)} fullWidth maxWidth="sm"><DialogTitle>场景候选 · Step {selected}<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>创建决策 · 人工确认（C-027）</Box></DialogTitle><DialogContent><Stack spacing={1.2}>{sceneProposal && <Paper variant="outlined" sx={{ p: 1.8, borderRadius: 2.5, borderColor: '#e5e8f0' }}><Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}><Box sx={{ minWidth: 0 }}><Stack direction="row" spacing={1} alignItems="center"><Typography sx={{ fontWeight: 700, fontSize: 14 }}>{sceneTypeLabels[sceneProposal.type] ?? sceneProposal.type}</Typography><StatusChip label={sceneProposal.type} tone="info" /></Stack><Typography variant="body2" color="text.secondary" sx={{ mt: .8, lineHeight: 1.6 }}>{sceneProposal.purpose}</Typography></Box></Stack></Paper>}{sceneProposal?.selection && <Typography variant="caption" color="text.secondary">选择依据：{sceneProposal.selection.origin === 'declared' ? '声明意图' : '启发式匹配'} · intent {sceneProposal.selection.intent}</Typography>}<Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .5 }}>确认后创建 scene 资产（Human Decision → Artifact Version，C-036 Rule 4）；有场景后走修订流，不重复创建。</Typography></Stack></DialogContent><DialogActions><Button onClick={() => { setSceneOpen(false); setSceneProposal(null) }}>取消</Button><Button variant="contained" startIcon={<VideoCameraBackRounded />} onClick={confirmScene} sx={{ bgcolor: '#626ed1' }}>确认生成场景</Button></DialogActions></Dialog><Dialog open={finalizeOpen} onClose={() => setFinalizeOpen(false)} fullWidth maxWidth="sm"><DialogTitle>导出确认<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>高风险决策 · 人工确认（C-037）</Box></DialogTitle><DialogContent><Stack spacing={1.4}>{finalizeInfo && <><Alert icon={<WarningAmberRounded fontSize="small" />} severity="warning" sx={{ borderRadius: 2.5 }}>风险：{finalizeInfo.risk === 'high' ? '高' : finalizeInfo.risk}——将锁定当前资产版本并导出最终产物，确认后不可回退。</Alert><Paper variant="outlined" sx={{ p: 1.6, borderRadius: 2.5, borderColor: '#e5e8f0' }}><Typography sx={{ fontWeight: 700, fontSize: 13.5 }}>导出方案</Typography><Typography variant="body2" color="text.secondary" sx={{ mt: .6, lineHeight: 1.6 }}>{finalizeInfo.summary}</Typography></Paper><Paper variant="outlined" sx={{ p: 1.6, borderRadius: 2.5, borderColor: '#e5e8f0' }}><Typography sx={{ fontWeight: 700, fontSize: 13.5 }}>依赖资产（{finalizeInfo.dependencies.length} 项，版本锁定）</Typography><Stack spacing={.5} sx={{ mt: .7 }}>{finalizeInfo.dependencies.map((d) => <Stack direction="row" spacing={1} alignItems="center" key={d.artifact}><CheckCircleRounded sx={{ fontSize: 15, color: '#6973d3' }} /><Typography variant="body2" sx={{ fontSize: 12.5 }}>{d.artifact} · v{d.version}</Typography></Stack>)}</Stack></Paper></>}</Stack></DialogContent><DialogActions><Button onClick={() => { setFinalizeOpen(false); setFinalizeInfo(null) }}>取消</Button><Button variant="contained" startIcon={<CheckCircleRounded />} onClick={confirmFinalize} sx={{ bgcolor: '#626ed1' }}>确认导出</Button></DialogActions></Dialog></Box>
 }
 export default App

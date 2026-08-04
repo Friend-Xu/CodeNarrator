@@ -2,6 +2,7 @@
 
 from src.modules.ir_engine.engine import IRPass, PassContext, PassResult
 from src.models.narrative_ir import ProjectIR, ChapterIR, NarrativeNode
+from src.modules.preset_registry import render_direction
 from src.utils.json_parser import parse_json, is_truncated
 from src.utils.instruction_guard import looks_like_instruction
 from src.modules.ir_engine.recovery import FailureScenario, RecoveryRegistry
@@ -22,6 +23,7 @@ class ChapterSplitter(IRPass):
             target_audience=audit.get("target_audience", ""),
             natural_breaks="\n".join(audit.get("natural_breaks", [])) or "(无建议)",
             redundancies="\n".join(audit.get("redundancies", [])) or "(未检测到)",
+            creative_direction=render_direction(ctx.metadata.get("preset", {}), "splitter"),
         )
         recovery = RecoveryRegistry(max_attempts=ctx.max_retries)
         feedback = ""

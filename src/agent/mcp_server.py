@@ -159,12 +159,49 @@ def upload_material(request_id: str, file_path: str) -> str:
 
 
 @mcp.tool()
-def propose_outline(target_sec: int = 300) -> str:
-    """大纲提案（3 版 Creation Proposal，会话态承载不落盘）。"""
+def review_knowledge_fact(fact_id: str, excluded: bool = True) -> str:
+    """【User Decision·B 轻量审阅】排除/恢复知识事实——排除后不进大纲生成。
+
+    写操作：knowledge 版本 +1 → 下游（大纲等）需重做（C-036 stale 链）。
+    """
+    try:
+        from src.services.materialize import review_knowledge_fact
+        return _ok(**review_knowledge_fact(_store(), fact_id, excluded))
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def material_delete_preview(material_id: str) -> str:
+    """素材删除影响查询（只读，确认弹窗用）：fresh（刚导入未消化）/ chained（下游已引用）。"""
+    try:
+        from src.services.materialize import material_delete_preview
+        return _ok(**material_delete_preview(_store(), material_id))
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def remove_material(material_id: str) -> str:
+    """【User Decision·破坏性】删除素材：素材 + 其事实一起移除；下游需重做。
+
+    先经 material_delete_preview 查看影响再确认执行（human 决策流）。
+    """
+    try:
+        from src.services.materialize import remove_material
+        return _ok(**remove_material(_store(), material_id))
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
+def propose_outline(target_sec: int = 300, strategy: str | None = None) -> str:
+    """大纲提案（strategy 指定 → 1 版；None → 3 版兼容；Creation Proposal 会话态承载不落盘）。"""
     try:
         from src.services.outline import propose_outlines
         from src.services.proposal import ProposalService
-        proposals = propose_outlines(_store(), llm=_llm(), target_sec=target_sec)
+        proposals = propose_outlines(_store(), llm=_llm(), target_sec=target_sec,
+                                     strategy=strategy)
         svc = ProposalService(_workspace_dir)
         for p in proposals:
             svc.create(p)
@@ -302,12 +339,18 @@ AUTHORITY = {
     "accept_voice_expression": "human", "accept_visual_direction": "human",
     # 素材决策（P1 契约：Agent 提出需求 + Human 响应）
     "resolve_material_request": "human", "upload_material": "human",
+    # 素材删除（破坏性：素材 + 其事实一起移除，下游需重做）
+    "remove_material": "human",
+    # 知识审阅（B：排除/恢复事实，影响大纲依据）
+    "review_knowledge_fact": "human",
     # 生成 / 观察 / 执行（public）
     "collect_material": "public", "create_project": "public", "open_project": "public",
     "list_projects": "public", "list_material_requests": "public",
+    "material_delete_preview": "public",
     "propose_outline": "public", "write_script": "public",
     "rewrite_script_step_narration": "public", "propose_revision": "public",
-    "propose_scene": "public", "propose_scene_revision": "public",
+    "propose_scene": "public", "propose_scene_from_plan": "public",
+    "propose_scene_revision": "public",
     "propose_voice_identity": "public", "propose_voice_expression": "public",
     "propose_visual_direction": "public", "render_preview": "public",
     "propose_finalize": "public",
@@ -347,6 +390,43 @@ def propose_scene(step_id: str = "n_001") -> str:
 
 
 @mcp.tool()
+def propose_scene_from_plan(step_id: str) -> str:
+    """【M4-02 C-042 Handoff】scene_plan step → Scene Proposal（不落资产）。
+
+    模块管线 scene_plan（生成候选）进入 M3 决策治理：确定性映射
+    （system_default，无 LLM），Human accept 才写 scene 资产（C-027）。
+    preset 从 config/preset.json 意图事实读取（visual_direction 快照进 payload）。
+    """
+    try:
+        from src.models.creative_preset import CreativePreset
+        from src.services.proposal import ProposalService
+        from src.services.scene_handoff import \
+            propose_scene_from_plan as handoff
+        from src.utils.file_io import read_json
+        preset = None
+        preset_path = Path(_workspace_dir) / "config" / "preset.json"
+        if preset_path.exists():
+            preset = CreativePreset.model_validate(read_json(str(preset_path)))
+        r = handoff(_store(), step_id, preset=preset)
+        svc = ProposalService(_workspace_dir)
+        svc.create({"proposal_id": r["proposal_id"], "type": "creation",
+                    "target": {"artifact_id": "scene", "step_id": step_id},
+                    "change_summary": f"Scene {step_id} handoff"
+                                      f"（{r['payload']['scene']['type']}）",
+                    "impact_set": ["scene", "render_manifest"],
+                    "payload": r["payload"],
+                    "decision_origin": "system_default"})
+        return json.dumps({"need_user_confirm": True,
+                           "proposal_id": r["proposal_id"],
+                           "scene_id": step_id,
+                           "scene": r["payload"]["scene"],
+                           "visual_direction": r["payload"]["visual_direction"]},
+                          ensure_ascii=False)
+    except Exception as e:
+        return _err(e)
+
+
+@mcp.tool()
 def accept_scene(proposal_id: str) -> str:
     """【Human Decision】接受 Scene Proposal → scene 资产创建（先 apply 后 transition）。
 
@@ -363,7 +443,9 @@ def accept_scene(proposal_id: str) -> str:
             raise ValueError(f"提案已应用: {proposal_id}")
         v = apply_scene(_store(), prop["payload"]["scene"], proposal_id)
         svc.transition(proposal_id, "accepted")
-        return _ok(version=v, artifact_id="scene")
+        asset_id = (f"scene_{prop['payload'].get('scene_id')}"
+                    if prop["payload"].get("scene_id") else "scene")
+        return _ok(version=v, artifact_id=asset_id)
     except Exception as e:
         return _err(e)
 

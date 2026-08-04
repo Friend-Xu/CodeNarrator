@@ -41,28 +41,28 @@ class HtmlRenderer(PresentationRenderer):
     def _page(self, inner: str, step_id: str) -> str:
         t = self._tokens
         c = t["color"]
+        # 选择器必须挂在 .scene 下：场景 HTML 经 dangerouslySetInnerHTML 嵌入
+        # 宿主页时，<style> 会被浏览器提升到 <head> 变全局规则，裸 p/body 选择器
+        # 会把宿主应用文本染成场景 muted 色（2026-08-04 GUI 配色事故根因）。
         return f"""<!DOCTYPE html>
 <html lang="zh"><head><meta charset="utf-8"><title>Scene {escape(step_id)}</title>
 <style>
-  body {{ margin: 0; background: {c['bg']}; color: {c['text']};
-         font-family: {t['font']['family']};
-         display: grid; place-items: center; min-height: 100vh; }}
-  .scene {{ max-width: 820px; padding: {t['spacing']['scene']}px; border-radius: {t['radius']['scene']}px;
-           background: linear-gradient(135deg, {c['bg']}, {c['bg2']}); }}
-  h2 {{ font-size: {t['font']['h2']}px; margin: 0 0 16px; color: {c['accent']}; }}
-  p {{ font-size: {t['font']['body']}px; line-height: 1.7; color: {c['muted']}; }}
-  .cols {{ display: grid; grid-template-columns: 1fr 1fr; gap: {t['spacing']['gap']}px; }}
-  .col {{ background: {c['surface']}; border-radius: {t['radius']['col']}px; padding: {t['spacing']['col']}px; }}
-  .col h3 {{ margin: 0 0 10px; color: {c['accent']}; }}
-  .col li {{ list-style: none; padding: 4px 0; color: {c['muted']}; }}
-  pre {{ background: {c['surface']}; padding: 18px; border-radius: {t['radius']['code']}px;
-        overflow-x: auto; font-size: {t['font']['code']}px; }}
-  .highlight {{ color: {c['hl']}; margin-top: 12px; font-size: 13px; }}
-  .explanation {{ color: {c['muted']}; margin-top: 12px; }}
-  .flow-line {{ display: flex; gap: 12px; flex-wrap: wrap; }}
-  .node {{ background: {c['surface']}; padding: 10px 18px; border-radius: 10px;
-          color: {c['accent']}; font-size: 18px; }}
-  .asset-placeholder {{ border: 1px dashed {c['accent']}; border-radius: 10px;
-                       padding: 20px; color: {c['hl']}; text-align: center; }}
-  .concept {{ color: {c['accent']}; font-weight: 700; }}
+  .scene {{ max-width: 820px; margin: 0 auto; padding: {t['spacing']['scene']}px; border-radius: {t['radius']['scene']}px;
+           background: linear-gradient(135deg, {c['bg']}, {c['bg2']}); font-family: {t['font']['family']}; }}
+  .scene h2 {{ font-size: {t['font']['h2']}px; margin: 0 0 16px; color: {c['accent']}; }}
+  .scene p {{ font-size: {t['font']['body']}px; line-height: 1.7; color: {c['muted']}; }}
+  .scene .cols {{ display: grid; grid-template-columns: 1fr 1fr; gap: {t['spacing']['gap']}px; }}
+  .scene .col {{ background: {c['surface']}; border-radius: {t['radius']['col']}px; padding: {t['spacing']['col']}px; }}
+  .scene .col h3 {{ margin: 0 0 10px; color: {c['accent']}; }}
+  .scene .col li {{ list-style: none; padding: 4px 0; color: {c['muted']}; }}
+  .scene pre {{ background: {c['surface']}; padding: 18px; border-radius: {t['radius']['code']}px;
+               overflow-x: auto; font-size: {t['font']['code']}px; }}
+  .scene .highlight {{ color: {c['hl']}; margin-top: 12px; font-size: 13px; }}
+  .scene .explanation {{ color: {c['muted']}; margin-top: 12px; }}
+  .scene .flow-line {{ display: flex; gap: 12px; flex-wrap: wrap; }}
+  .scene .node {{ background: {c['surface']}; padding: 10px 18px; border-radius: 10px;
+                 color: {c['accent']}; font-size: 18px; }}
+  .scene .asset-placeholder {{ border: 1px dashed {c['accent']}; border-radius: 10px;
+                              padding: 20px; color: {c['hl']}; text-align: center; }}
+  .scene .concept {{ color: {c['accent']}; font-weight: 700; }}
 </style></head><body>{inner}</body></html>"""

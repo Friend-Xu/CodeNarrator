@@ -121,7 +121,9 @@ def generate_scene(store: ArtifactStore, llm, step: dict, candidates: list[str],
             from src.utils.json_parser import extract_json
             resp = llm.chat(messages=[{"role": "user",
                                        "content": _scene_prompt(step, candidates, last_err)}],
-                            system="只输出 Scene IR JSON。", max_tokens=1200)
+                            # max_tokens=3000：code 类型要生成真实代码片段（可能数十行），
+                            # 且推理型模型预算含推理过程（2026-08-04 校准）
+                            system="只输出 Scene IR JSON。", max_tokens=3000)
             data = json.loads(extract_json(resp))
             scene = parse_scene(data)  # 强校验：discriminated union + extra=forbid
             return scene.model_dump()
@@ -191,10 +193,51 @@ def apply_scene(store: ArtifactStore, candidate: dict, proposal_id: str) -> int:
 
     scene 是单资产（每 step 生成覆盖，与 M1 现状一致）——覆盖合法，
     但每次生成都经 Proposal → Human accept（创建路径无直写）。
+    溯源：generated_from 边携带 step_id（C-035：场景属于哪一步可查）；
+    step_id 解析 = 提案 target 优先，兜底 proposal_id 约定 cr_scene_<step_id>。
+
+    M4-02（C-042）：scene_plan handoff 提案（payload.scene_id）→
+    per-step 资产 scene_<step_id>（命名对齐 audio_n_001 约定）；
+    M1 script step 提案 → 单资产 "scene"（覆盖，行为不变）。
+    script 资产边可选：M1 工作区有 script 资产 → 带边；模块管线
+    工作区 script 是 planning/script.json 文件（无资产）→ 无 script 边，
+    C-036 锚点由 manifest 注册时的 scene 边承载。
     """
     script = store.read("script")
-    if not script:
-        raise RuntimeError("script 不存在，先 write_script")
-    return store.write("scene", candidate,
-                       generated_from=[{"artifact": "script",
-                                        "version": script["version"]}])
+    edges = []
+    if script:
+        edge = {"artifact": "script", "version": script["version"]}
+        step_id = _scene_step_id(store, proposal_id)
+        if step_id:
+            edge["step_id"] = step_id
+        edges.append(edge)
+    asset_id = _scene_asset_id(store, proposal_id)
+    return store.write(asset_id, candidate, generated_from=edges)
+
+
+def _scene_asset_id(store: ArtifactStore, proposal_id: str) -> str:
+    """提案 payload.scene_id → per-step 资产；否则 M1 单资产 "scene"。"""
+    from src.services.proposal import ProposalService
+    try:
+        prop = ProposalService(str(store.root)).get(proposal_id)
+        sid = prop.get("payload", {}).get("scene_id")
+        if sid:
+            return f"scene_{sid}"
+    except KeyError:
+        pass
+    return "scene"
+
+
+def _scene_step_id(store: ArtifactStore, proposal_id: str) -> str | None:
+    """提案 target 解析 step_id；提案不存在 → 兜底解析约定格式 cr_scene_<step_id>。"""
+    from src.services.proposal import ProposalService
+    try:
+        prop = ProposalService(str(store.root)).get(proposal_id)
+        if prop.get("target", {}).get("step_id"):
+            return prop["target"]["step_id"]
+    except KeyError:
+        pass
+    parts = proposal_id.split("_")
+    if parts[:2] == ["cr", "scene"] and len(parts) > 2:
+        return "_".join(parts[2:])
+    return None

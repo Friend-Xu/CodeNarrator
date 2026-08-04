@@ -45,8 +45,26 @@ TITLE_SILENCE_MS = 1000
 CHROMIUM_ARGS = ["--autoplay-policy=no-user-gesture-required"]
 
 
+def _write_render_meta(output_path: str, rendering_defaults: dict) -> None:
+    """渲染默认快照（A-010 Phase 2.4：只留接口，不侵入渲染逻辑）。"""
+    from src.utils.file_io import write_json
+    op = Path(output_path)
+    op.parent.mkdir(parents=True, exist_ok=True)
+    write_json(str(Path(str(op) + ".meta.json")),
+               {"rendering_defaults": rendering_defaults})
+
+
 def export_video(chapters_dir, output_path, audio_dir=None, mode="playwright",
-                 ffmpeg_path=None, duration_per_step=8):
+                 ffmpeg_path=None, duration_per_step=8,
+                 rendering_defaults: dict | None = None):
+    """导出视频。
+
+    rendering_defaults: 创作方向预设快照的渲染默认（A-010 Phase 2.4，
+    C-039 消费映射）——只留接口：写入 <output>.meta.json 快照，
+    不改变渲染行为（M4 Render Pipeline 冻结前不侵入 renderer）。
+    """
+    if rendering_defaults:
+        _write_render_meta(output_path, rendering_defaults)
     ffmpeg = ffmpeg_path or FFMPEG_PATH
     cd = Path(chapters_dir)
     ws = cd.parent

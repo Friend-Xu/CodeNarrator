@@ -20,6 +20,10 @@
 
 {core_insights}
 
+## 钩子策略（用户预设，优先于上方默认规则）
+
+{hook_strategy}
+
 ## 已有 IR
 
 {ir}

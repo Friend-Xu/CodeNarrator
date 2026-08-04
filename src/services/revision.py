@@ -25,8 +25,8 @@ _TERM_RE = re.compile(r"[A-Za-z][A-Za-z0-9_.\-/]*")
 _REVISION_MARKERS = DEFENSE_MARKERS + ("修改意图", "修订助手", "候选口播")
 
 
-def _terms(text: str) -> set[str]:
-    """技术术语抽取：ASCII 词元（≥2 字符），用于实体保留校验与事实检索。"""
+def extract_terms(text: str) -> set[str]:
+    """技术术语抽取：ASCII 词元（≥2 字符），用于实体保留校验与事实检索（A-007/A-009 共用）。"""
     return {m for m in _TERM_RE.findall(text) if len(m) >= 2}
 
 
@@ -36,7 +36,7 @@ def validate_candidate(old: str, new: str) -> RevisionValidation:
     不虚假自动化 NO_INVENTED_CONTENT：source_constraint 恒为 checked，
     语义真实性由人审兜底（A-007 冻结）。
     """
-    missing = sorted(t for t in _terms(old) if t not in new)
+    missing = sorted(t for t in extract_terms(old) if t not in new)
     missing_nums = sorted(n for n in _NUM_RE.findall(old) if n not in new)
     return RevisionValidation(
         entity_integrity="fail" if missing else "pass",
@@ -65,12 +65,12 @@ def _find_step(store: ArtifactStore, step_id: str) -> dict:
 
 def _related_facts(store: ArtifactStore, narration: str) -> tuple[list[dict], list[str]]:
     """相关事实检索：按 narration 术语交集从 knowledge 取，不整包发送（A-007 边界 4）。"""
-    terms = _terms(narration)
+    terms = extract_terms(narration)
     kn = store.read("knowledge")
     if not kn:
         return [], sorted(terms)
     facts = [f for f in kn["content"].get("facts", [])
-             if _terms(f["statement"]) & terms]
+             if extract_terms(f["statement"]) & terms]
     return facts[:5], sorted(terms)
 
 

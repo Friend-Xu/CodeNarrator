@@ -13,15 +13,28 @@ from src.agent import mcp_server as srv
 EXPECTED_TOOLS = {
     "collect_material", "propose_outline", "select_outline", "write_script",
     "rewrite_script_step_narration", "propose_revision", "apply_revision",
-    "propose_scene", "accept_scene", "propose_scene_revision",
+    "propose_scene", "propose_scene_from_plan", "accept_scene",
+    "propose_scene_revision",
     "apply_scene_revision", "render_preview", "propose_finalize", "apply_finalize",
     "list_material_requests", "resolve_material_request", "upload_material",
+    "review_knowledge_fact", "material_delete_preview", "remove_material",
     "approve_step", "create_project", "open_project", "list_projects",
     "generate_audio", "generate_subtitle", "evaluate_quality",
     "propose_voice_identity", "accept_voice_identity", "propose_voice_expression",
     "accept_voice_expression", "propose_visual_direction", "accept_visual_direction",
     "reject_proposal",
 }
+
+
+def _seed_knowledge(srv, fact_id="f_001"):
+    """无 LLM 环境播种知识：提取失败不再产占位事实（2026-08-04）→
+    流程测试在 collect 后显式建立知识前提，供 propose_outline 使用。"""
+    srv._store().write("knowledge", {
+        "title": "权限模式",
+        "facts": [{"id": fact_id, "statement": "六种模式控制 Agent 访问项目",
+                   "source_ref": "a.md", "material_id": "mat_001"}],
+        "excluded_ids": [],
+    }, generated_from=[{"artifact": "material", "version": 1}])
 
 
 def test_tool_registry(tmp_path, monkeypatch):
@@ -35,6 +48,23 @@ def test_tool_registry(tmp_path, monkeypatch):
     assert registered == EXPECTED_TOOLS
 
 
+def test_propose_outline_single_strategy_via_tool(tmp_path, monkeypatch):
+    """2026-08-04 裁决：GUI 选版式 → propose_outline(strategy) 只产 1 版提案。"""
+    monkeypatch.setattr(srv, "_workspace_dir", str(tmp_path / "ws"))
+    monkeypatch.setattr(srv, "_llm", lambda: None)
+    src = tmp_path / "article.md"
+    src.write_text("# 权限模式\n\n六种模式控制 Agent 访问。", encoding="utf-8")
+    srv.collect_material(str(src))
+    _seed_knowledge(srv)
+
+    r = json.loads(srv.propose_outline(target_sec=120, strategy="按痛点"))
+    assert r["ok"] and len(r["versions"]) == 1
+    assert r["versions"][0]["strategy"] == "按痛点"
+
+    r = json.loads(srv.propose_outline(target_sec=120, strategy="不存在的版式"))
+    assert not r["ok"] and "未知大纲版式" in r["error"]
+
+
 def test_full_chain_via_tools(tmp_path, monkeypatch):
     """工具直通端到端：素材 → 大纲 → 脚本 → 场景 → 预览（无 LLM fallback）。"""
     monkeypatch.setattr(srv, "_workspace_dir", str(tmp_path / "ws"))
@@ -43,6 +73,7 @@ def test_full_chain_via_tools(tmp_path, monkeypatch):
     src.write_text("# 权限模式\n\n六种模式控制 Agent 访问项目。", encoding="utf-8")
 
     r = json.loads(srv.collect_material(str(src)))
+    _seed_knowledge(srv)
     assert r["ok"]
     r = json.loads(srv.propose_outline(target_sec=120))
     assert r["ok"] and len(r["versions"]) == 3
@@ -62,6 +93,68 @@ def test_full_chain_via_tools(tmp_path, monkeypatch):
     assert r["ok"] and r["artifact_id"] == "preview_n_001"
 
 
+def _seed_module_plan(srv, tmp_path, step_id="ch_01_s01"):
+    """M4-02 模块管线 workspace：scene_plan + planning/script + config/preset。"""
+    import json
+    ws = tmp_path / "ws"
+    ws.mkdir(parents=True, exist_ok=True)
+    plan = {"scene_plan_id": "权限模式", "chapters": [{
+        "chapter_id": "ch_01", "theme": "gentleman",
+        "steps": [{"step_id": step_id, "type": "text", "title": "权限模式概述",
+                   "narration_ref": "n_001"}]}]}
+    (ws / "scenes").mkdir(parents=True, exist_ok=True)
+    (ws / "scenes" / "scene_plan.json").write_text(
+        json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+    script = {"script_id": "权限模式", "sections": [{
+        "section_id": "ch_01", "title": "章节一",
+        "narration": [{"id": "n_001", "text": "六种模式控制访问。",
+                       "target_seconds": 8}]}]}
+    (ws / "planning").mkdir(parents=True, exist_ok=True)
+    (ws / "planning" / "script.json").write_text(
+        json.dumps(script, ensure_ascii=False), encoding="utf-8")
+    (ws / "config").mkdir(parents=True, exist_ok=True)
+    from src.modules.preset_registry import PresetRegistry
+    (ws / "config" / "preset.json").write_text(
+        json.dumps(PresetRegistry().get("technical_explainer").model_dump(),
+                   ensure_ascii=False), encoding="utf-8")
+    return ws
+
+
+def test_propose_scene_from_plan_tool(tmp_path, monkeypatch):
+    """M4-02：propose_scene_from_plan → Proposal(system_default) → accept
+    → per-step 资产 scene_<step_id> v1（不落 M1 单资产）。"""
+    ws = _seed_module_plan(srv, tmp_path)
+    monkeypatch.setattr(srv, "_workspace_dir", str(ws))
+
+    r = json.loads(srv.propose_scene_from_plan("ch_01_s01"))
+    assert r["need_user_confirm"] and r["proposal_id"] == "cr_scene_ch_01_s01"
+    assert r["scene"]["type"] == "statement"
+    assert r["visual_direction"]["layout"] == "split"  # preset 快照
+    assert srv._store().read("scene_ch_01_s01") is None  # 不落资产（C-027）
+
+    from src.services.proposal import ProposalService
+    prop = ProposalService(str(ws)).get("cr_scene_ch_01_s01")
+    assert prop["decision_origin"] == "system_default"
+
+    r = json.loads(srv.accept_scene("cr_scene_ch_01_s01"))
+    assert r["ok"] and r["version"] == 1 and r["artifact_id"] == "scene_ch_01_s01"
+    assert srv._store().read("scene_ch_01_s01")["content"]["type"] == "statement"
+    assert srv._store().read("scene") is None  # M1 单资产不受影响
+
+
+def test_propose_scene_from_plan_no_plan(tmp_path, monkeypatch):
+    monkeypatch.setattr(srv, "_workspace_dir", str(tmp_path / "ws"))
+    r = json.loads(srv.propose_scene_from_plan("ch_01_s01"))
+    assert not r["ok"] and "scene_plan" in r["error"]
+
+
+def test_propose_scene_from_plan_unknown_step(tmp_path, monkeypatch):
+    ws = _seed_module_plan(srv, tmp_path)
+    monkeypatch.setattr(srv, "_workspace_dir", str(ws))
+    r = json.loads(srv.propose_scene_from_plan("ch_99_s99"))
+    assert not r["ok"] and "无 step" in r["error"]
+
+
 def test_approval_transaction_two_phase(tmp_path, monkeypatch):
     """Approval Transaction：propose 不落盘 → apply 才生效（Revision Cost 语义）。"""
     monkeypatch.setattr(srv, "_workspace_dir", str(tmp_path / "ws"))
@@ -69,6 +162,7 @@ def test_approval_transaction_two_phase(tmp_path, monkeypatch):
     src = tmp_path / "a.md"
     src.write_text("# 主题\n\n正文内容。", encoding="utf-8")
     srv.collect_material(str(src))
+    _seed_knowledge(srv)
     srv.propose_outline(target_sec=90)
     srv.select_outline(0)
     srv.write_script()
@@ -98,6 +192,7 @@ def test_rewrite_candidate_then_propose_merges(tmp_path, monkeypatch):
     src = tmp_path / "a.md"
     src.write_text("# 主题\n\n正文内容。", encoding="utf-8")
     srv.collect_material(str(src))
+    _seed_knowledge(srv)
     srv.propose_outline(target_sec=90)
     srv.select_outline(0)
     srv.write_script()
@@ -135,6 +230,7 @@ def test_rewrite_candidate_rejected_on_validation_fail(tmp_path, monkeypatch):
 
     monkeypatch.setattr(srv, "_llm", lambda: _BadLLM())
     srv.collect_material(str(src))
+    _seed_knowledge(srv)
     srv.propose_outline(target_sec=90)
     srv.select_outline(0)
     srv.write_script()
@@ -173,6 +269,7 @@ def test_approve_step_no_version_bump_no_false_stale(tmp_path, monkeypatch):
     src = tmp_path / "a.md"
     src.write_text("# 主题\n\n正文内容。", encoding="utf-8")
     srv.collect_material(str(src))
+    _seed_knowledge(srv)
     srv.propose_outline(target_sec=90)
     srv.select_outline(0)
     srv.write_script()
@@ -248,6 +345,7 @@ def test_generate_audio_via_tool(tmp_path, monkeypatch):
     src = tmp_path / "a.md"
     src.write_text("# 主题\n\n正文内容。", encoding="utf-8")
     srv.collect_material(str(src))
+    _seed_knowledge(srv)
     srv.propose_outline(target_sec=90)
     srv.select_outline(0)
     srv.write_script()
@@ -268,6 +366,7 @@ def test_generate_subtitle_via_tool(tmp_path, monkeypatch):
     src = tmp_path / "a.md"
     src.write_text("# 主题\n\n正文内容。", encoding="utf-8")
     srv.collect_material(str(src))
+    _seed_knowledge(srv)
     srv.propose_outline(target_sec=90)
     srv.select_outline(0)
     srv.write_script()
@@ -297,6 +396,7 @@ def test_evaluate_quality_via_tool(tmp_path, monkeypatch):
     src = tmp_path / "a.md"
     src.write_text("# 主题\n\n正文内容。", encoding="utf-8")
     srv.collect_material(str(src))
+    _seed_knowledge(srv)
     srv.propose_outline(target_sec=90)
     srv.select_outline(0)
     srv.write_script()
@@ -315,6 +415,7 @@ def test_apply_revision_auto_snapshot(tmp_path, monkeypatch):
     src = tmp_path / "a.md"
     src.write_text("# 主题\n\n正文内容。", encoding="utf-8")
     srv.collect_material(str(src))
+    _seed_knowledge(srv)
     srv.propose_outline(target_sec=90)
     srv.select_outline(0)
     srv.write_script()

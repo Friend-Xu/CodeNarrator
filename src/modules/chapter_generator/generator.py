@@ -281,6 +281,7 @@ footer {{
 .hero .echarts-chart .chart-inner {{ height: 600px; }}
 .chart-row {{ display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; }}
 .chart-row .echarts-chart {{ flex: 1; min-width: 300px; }}
+{extra_css}
 </style>
 </head>
 <body>
@@ -449,11 +450,57 @@ THEMES = {
     },
 }
 
+# M4-01（C-041）：preset typography → font-family 覆盖（system = 保持 theme 默认）
+_FONT_BY_TYPOGRAPHY = {
+    "mono": "'Cascadia Code','JetBrains Mono','Fira Code',monospace",
+    "serif": "Georgia,'Noto Serif SC','Songti SC',serif",
+    "system": None,
+}
 
-def generate_chapters(scene_plan_path, workspace_dir, theme="dark-tech"):
-    """Generate independent HTML pages for each chapter."""
+# M4-01（C-041）：preset illustration_style → 装饰 CSS 注入
+# （diagram = 空注入，默认结构化基线——验收对比锚点）
+_ILLUSTRATION_CSS = {
+    "diagram": "",
+    "abstract": (
+        "body::before{background:"
+        "radial-gradient(ellipse 55% 40% at 18% 28%,var(--accent-dim) 0%,transparent 60%),"
+        "radial-gradient(ellipse 50% 38% at 82% 72%,var(--accent-dim) 0%,transparent 65%),"
+        "radial-gradient(ellipse 40% 30% at 50% 50%,var(--glow) 0%,transparent 70%);"
+        "filter:blur(3px);}"
+        ".step-title{letter-spacing:0.4px;font-weight:600;}"
+    ),
+    "screenshot": (
+        ".step-content{background:var(--surface);border:1px solid var(--border);"
+        "border-radius:calc(var(--radius) + 4px);padding:48px 64px;"
+        "box-shadow:0 8px 32px var(--shadow);}"
+    ),
+    "flow": (
+        ".step-body{border-left-width:4px;}"
+        ".flow-node{border-width:3px;}"
+        ".flow-node:not(:last-child)::after{border-top-width:3px;}"
+    ),
+}
+
+
+def generate_chapters(scene_plan_path, workspace_dir, theme="dark-tech",
+                      render_manifest_path=None, output_dir=None):
+    """Generate independent HTML pages for each chapter.
+
+    render_manifest_path（M4-01，C-041）: 提供时 manifest 是渲染唯一
+    输入——每章 theme/typography/illustration/render_defaults 均从
+    manifest 消费（优先于 theme 参数）；无 manifest 时行为与旧版完全
+    一致（向后兼容，M1/M2 链不变）。
+    output_dir: 缺省 <workspace>/chapters（旧路径）；M4-01 渲染输出
+    <workspace>/renders（用户裁决）。
+    """
     scene = ScenePlan(**read_json(scene_plan_path))
     t = THEMES.get(theme, THEMES["dark-tech"])
+
+    manifest_decls = {}
+    if render_manifest_path:
+        from src.modules.render_manifest import load_manifest
+        manifest = load_manifest(render_manifest_path)
+        manifest_decls = {ch.chapter_id: ch for ch in manifest.chapters}
 
     nar_map = {}
     chapter_title_map = {}
@@ -484,7 +531,7 @@ def generate_chapters(scene_plan_path, workspace_dir, theme="dark-tech"):
         except Exception:
             pass
 
-    ws = Path(workspace_dir) / "chapters"
+    ws = Path(output_dir) if output_dir else Path(workspace_dir) / "chapters"
     ws.mkdir(parents=True, exist_ok=True)
 
     # Load asset manifest for human-prepared materials
@@ -518,6 +565,26 @@ def generate_chapters(scene_plan_path, workspace_dir, theme="dark-tech"):
     for ci, ch in enumerate(scene.chapters):
         cd = ws / ch.chapter_id
         cd.mkdir(parents=True, exist_ok=True)
+
+        # M4-01：manifest 消费（渲染唯一输入）——每章 theme/typography/
+        # illustration/render_defaults 从声明取，写 render_meta.json 消费证据
+        extra_css = ""
+        render_meta = None
+        decl = manifest_decls.get(ch.chapter_id)
+        if decl:
+            t = dict(THEMES.get(decl.theme, THEMES["dark-tech"]))
+            vd = decl.scene_refs[0].visual_direction if decl.scene_refs else None
+            if vd:
+                font = _FONT_BY_TYPOGRAPHY.get(vd.typography.value)
+                if font:
+                    t["font_family"] = font
+                extra_css = _ILLUSTRATION_CSS.get(vd.illustration_style.value, "")
+            render_meta = {
+                "chapter_id": ch.chapter_id,
+                "theme": decl.theme,
+                "visual_direction": vd.model_dump() if vd else {},
+                "render_defaults": decl.render_defaults.model_dump(),
+            }
 
         steps_data = []
         narrations = []
@@ -576,6 +643,7 @@ def generate_chapters(scene_plan_path, workspace_dir, theme="dark-tech"):
             step_dots=dots,
             steps_json=json.dumps(steps_data, ensure_ascii=False),
             narrations_json=json.dumps(narrations, ensure_ascii=False),
+            extra_css=extra_css,
             **vendor_src,
             **t,
         )
@@ -596,6 +664,8 @@ def generate_chapters(scene_plan_path, workspace_dir, theme="dark-tech"):
             validation=ChapterValidation(passed=True, issues=[]),
         )
         write_json(str(cd / "chapter_manifest.json"), m.model_dump())
+        if render_meta:
+            write_json(str(cd / "render_meta.json"), render_meta)
         manifests.append(m)
         total_steps += len(ch.steps)
         print(f"  {ch.chapter_id}: {len(ch.steps)} steps -> {index_path}")

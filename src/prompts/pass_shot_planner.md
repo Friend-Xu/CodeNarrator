@@ -8,6 +8,10 @@
 
 {weak_sections}
 
+## 画面风格（用户预设，优先于上方默认规则）
+
+{visual_direction}
+
 ## 已有 IR
 
 {ir}

@@ -8,6 +8,10 @@
 
 {target_audience}
 
+## 创作方向（用户预设）
+
+{creative_direction}
+
 ## 建议章节切分点
 
 {natural_breaks}

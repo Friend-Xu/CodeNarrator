@@ -17,6 +17,7 @@ from src.utils.file_io import read_text, read_json, write_json
 from src.utils.json_parser import parse_json
 from src.utils.prompt_loader import load_prompt
 from src.modules.device_renderer import render_all
+from src.modules.preset_registry import render_direction
 
 SYSTEM_PROMPT = load_prompt("enricher.md")
 MAX_WORKERS = 8
@@ -24,8 +25,13 @@ SOURCE_EXCERPT_LEN = 4000
 
 
 def enrich_scenes(scene_plan_path, workspace_dir, provider=None, max_retries=2,
-                  callbacks=None, max_workers=MAX_WORKERS, review=True):
+                  callbacks=None, max_workers=MAX_WORKERS, review=True,
+                  preset: dict | None = None):
     """为 scene plan 的每个 step 生成视觉设备声明，由引擎渲染为 HTML。
+
+    preset: 创作方向预设快照（A-010 Phase 2.3，C-039 消费映射）——
+    visual_direction(color_system + illustration_style + typography) 注入
+    每章 prompt 的"视觉方向"块。
 
     返回 enriched_scenes.json 的路径。
     """
@@ -42,6 +48,10 @@ def enrich_scenes(scene_plan_path, workspace_dir, provider=None, max_retries=2,
 
     chapter_ctxs = _build_chapter_contexts(
         scene, nar_map, info_pool_map, chapter_title_map, source_text)
+    if preset:
+        direction = render_direction(preset, "enrich")
+        for ctx in chapter_ctxs:
+            ctx["visual_direction"] = direction
     results, order = _batch_generate(
         chapter_ctxs, provider, max_retries, max_workers, cb)
 
@@ -177,9 +187,12 @@ def _build_chapter_prompt(ctx, only_steps=None, feedback=""):
         if len(steps) > 1
         else "输出 JSON 数组，仅包含该步一个对象。"
     )
+    direction = ctx.get("visual_direction", "")
+    direction_block = f"\n{direction}\n" if direction else ""
     return (
         f"章节: {ctx['title']} ({ctx['chapter_id']})\n\n"
         f"Info Pool（真实数据来源，图表数据必须取自此处）:\n{ctx['pool_str']}\n\n"
+        f"{direction_block}"
         f"步骤:\n{chr(10).join(blocks)}\n\n"
         f"原文片段（供取数参考）:\n{ctx['source_excerpt']}\n\n"
         f"{instruction}\n"
