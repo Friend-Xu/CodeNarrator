@@ -17,6 +17,14 @@
 | A-005 | Asset Generalization（素材泛化 + Scene Asset Reference Rule） | 规则修订 | 方案书 M1 素材收集 / 第七章 / Workflow 第 5 章 / Runtime-State | ✅ 已同步（落回：方案书 5.2 M1 + 7.438） |
 | A-006 | Dependency Graph Clarification（固定类型依赖图） | 表述修正 | 方案书第七章 / Workflow 第 6 章 / Runtime-State | ✅ 已同步（落回：方案书 7.368） |
 | A-007 | Revision Candidate Generator（修订候选生成器） | 规则修订 | Runtime-State §5.1 / UI-Interaction §5.1+6.4 / Workflow 第 4 章 | ✅ 已同步（落回：Runtime-State 5.1 + UI-Interaction 5.1/6.4） |
+| A-008 | Outline Strategy Selection（大纲版式选择） | 规则修订 | Workflow 3.3 / UI-Interaction §3.1+4.1 / 方案书 M2 | ✅ 已同步（落回：Workflow 3.3 + UI-Interaction 4.1） |
+| A-009 | Script Step Planning（脚本步计划生成 + 事实溯源落盘） | 规则修订 | Runtime-State 4.1 / Workflow 3.4 / 方案书（无正文变更） | ✅ 已同步（落回：Workflow 3.4 + Runtime-State 4.1） |
+| A-010 | CreativePreset Registry + axis_planner Consumer 接线（创作方向预设进入 8 段管线） | 规则修订 | 模块管线（C-039 边界 / axis_planner / ir_engine） | ✅ 已登记（C-039 冻结 2026-08-05；实现中） |
+| A-013 | M4-01 Render Manifest Runtime（渲染计划边界：决策消费 → 渲染声明 → 可视化产物） | 规则修订 | 模块管线（render_manifest / chapter_generator / script_pipeline） | ✅ 已登记（M4-01 冻结 2026-08-05；实现中） |
+| A-014 | M4-02 Scene Handoff + Proposal Consumption（scene_plan 进入 Decision Governance；Render Manifest Input Rule） | 规则修订 | 模块管线（scene_handoff / render_manifest / scene_plan / mcp_server） | ✅ 已登记（M4-02 冻结 2026-08-05；实现中） |
+| A-015 | M4-03 Audio Runtime Contract（narration → voice identity → audio artifact → Render Manifest 消费；可审计/可恢复/可替换） | 规则修订 | 模块管线（audio_runtime / creative_preset / render_manifest / script_pipeline） | ✅ 已登记（M4-03 冻结 2026-08-05；实现中） |
+| A-016 | M4-04 Temporal Composition Contract（Timeline IR v0.1：时间事实层，非 Timeline Editor） | 规则修订 | 模块管线（audio_runtime / timeline_assembly / render_manifest / script_pipeline） | ✅ 已登记（M4-04 冻结 2026-08-05；实现中） |
+| A-017 | M4-05 Render Execution Contract（Timeline IR → Render Job → Renderer Adapter → Render Artifact） | 规则修订 | 模块管线（render_execution / render_job / script_pipeline） | ✅ 已登记（M4-05 冻结 2026-08-05；实现中） |
 
 ## 二、审计发现（三文档一致性审计，2026-08-03）
 
@@ -47,6 +55,44 @@
       ③ 非资产依赖（template/design token，renderer 私有配置）变更 →
          重渲染而非失效传播（资产状态不变）
 类型: 表述修正 | 涉及: 方案书第七章 / Runtime-State 2.3 | 状态: ✅ 已同步（方案书 7.368 + Runtime 2.3）
+```
+
+**A-008 大纲版式选择（选版式 → 生成 1 版）**
+
+```
+现状: Workflow 3.3 "系统提案 3 版大纲"（outline.py 同批生成 3 版，仅换策略名，
+      同质化 + 审阅负担 ×3）；GUI 确认后只投影章节标题（server.py
+      outline_chapters 取 title），hook/反直觉点/章节目的/时长/事实依据丢失——
+      "选定后无法查看"
+目标: ① 用户先选版式（由浅入深/按场景/按痛点——预制版式卡，无默认必须选，
+      2026-08-04 用户裁决）
+      ② 系统按所选版式提案 1 版大纲（含 hook/反直觉点/每章目的+时长+事实依据）；
+      换版式 = 原候选丢弃，重新生成（附修改要求重写延后 M2）
+      ③ Outline 资产携带 hook/contrarian（models.Outline 新增字段，旧资产兼容），
+      投影补全结构化 outline（title/total_duration_sec/hook/contrarian/
+      chapters[{title,purpose,duration_sec,fact_refs}]）
+      ④ propose_outline 工具加 strategy 参数（None → 3 版兼容旧调用）
+类型: 规则修订 | 涉及: Workflow 3.3 / UI-Interaction 3.1+4.1 / 方案书 M2 |
+      状态: ✅ 已同步（落回：Workflow 3.3 + UI-Interaction 4.1）
+```
+
+**A-009 脚本步计划生成（计划先行 → 逐步生成 + 事实溯源）**
+
+```
+现状: script.py 每章固定 range(3) = 3 步，purpose 模板化（intent="explain"、
+      key_message="标题 第 i 点"），duration 固定 8s，visual_hint 每步同模板
+      "概念卡片 + 关键行高亮"；逐步孤立调用（prompt 仅"章节标题 第 i 点"，
+      无章节目的/事实/前文）；脚本步无事实引用——防编造链断在脚本层
+目标: ① 章节 → 步计划（LLM 产 JSON：每步 key_message/intent/duration_sec/
+      visual_hint/fact_refs；intent 走 6 词封闭表校验，失败重试 → 模板降级）
+      ② 逐步生成 narration：注入章节目的 + 本步计划 + 相关事实
+      （terms 交集检索，复用 A-007）+ 前步口播 + 风格规范（口语/短句/
+      禁书面词负面清单）
+      ③ ScriptStep 新增 fact_refs（默认 [] 兼容旧资产）——Release Gate
+      Fact Check 可确定性检查
+类型: 规则修订（fact_refs 契约）+ 引擎增强（步计划生成，对外契约不变）
+涉及: Runtime-State 4.1 / Workflow 3.4 / 方案书（无正文变更）
+      状态: ✅ 已同步（落回：Workflow 3.4 + Runtime-State 4.1）
 ```
 
 ### 愿景标注（不改规则，只标粒度）
@@ -623,6 +669,308 @@
 类型: 边界冻结（M3 Review-04） | 涉及: Runtime-State / UI-Interaction
       | 状态: ✅ 已冻结（用户裁决 2026-08-04）；§6 实现落点待
       Implementation Alignment Audit 核验 |
+```
+
+**C-038 M4-01 GUI Production Entry Boundary（GUI 创作链入口边界——M4 冻结）**
+
+```
+现状: M3 治理链完整（Proposal 唯一容器 / Human 决策 / confirmed
+      校验），但 GUI 创作链断裂——4 个生产环节无界面入口：
+      素材输入（collect_material 只收本地路径，§5.4 零工程操作
+      禁令下浏览器不可用）/ 生成脚本 / 场景生成确认 / 导出。
+      GUI 是"后半程决策控制台"，不是完整创作工作台。
+目标: 冻结 GUI 接线边界——
+      D1 素材来源 = URL + 文件上传（文本粘贴不纳入，Material
+         Input v1；未来文本输入走独立 Change）
+      D2 场景生成入口 = 仅场景预览页（Scene 独立 Decision
+         Surface，C-031；Step 卡不挂按钮）
+      D3 导出 = 只显示状态（无渲染链接/路径，等 M4-01 Render
+         后端冻结）
+      D4 缺失环节 = 只显示第一个（NextActionProjection 非状态机；
+         禁止 UI 拥有流程逻辑；禁止流程箭头导航 §5.4）
+      D5 左侧垂直导航 = 登记 UI-Interaction 冻结布局（Left
+         Navigation / Center Workspace / Right Context；导航是
+         空间结构，非流程阶段映射）
+      补充:
+      - Material provenance: Artifact 只保留 source metadata
+        （source_type / source_reference / collected_at），禁止
+        download_path / local_path / cache_path（C-010 一致）
+      - B1 新增 POST /api/material（multipart 文件 / form URL），
+        复用现有 SourceCollector 语义，不新造下载器；失败不落
+        资产（E-005 语义延续）
+      实施顺序: Phase 1 闭环入口（/api/material → 素材卡 → 脚本
+      生成）→ Phase 2 M3 治理接线（Scene Proposal GUI）→
+      Phase 3 出口（Export Dialog 只接状态）
+类型: 边界冻结（M4-01 GUI 接线） | 涉及: UI-Interaction /
+      UserWorkflow（无正文变更）/ 规格文档 M4-01-GUI-接线-Spec
+      | 状态: ✅ 已冻结（用户裁决 2026-08-04，APPROVED FOR
+      IMPLEMENTATION）；实施按 Phase 1→2→3 |
+```
+
+**C-039 Creative Direction Preset Boundary（创作方向预设边界——M4 冻结）**
+
+```
+现状: 8 段管线（normalize → plan_axes → compile_storyboard →
+      enrich_content → generate_chapters → generate_audio →
+      render_video → validate）无用户创作意图输入——口播风格/视觉
+      基调硬编码在各 pass prompt；旧链 script_planner 有
+      audience/tone 自由参数但将被新链替代
+目标: 冻结——
+      CreativePreset 是 User Intent Layer 的配置对象，不是
+      Decision Object。位置: User Intent → CreativePreset →
+      Generation Context → Candidate → Proposal（需要时）→ Artifact。
+      1. Preset 是生成输入，不是决策结果: preset → candidate 允许，
+         preset → confirmed artifact 禁止（不绕过 C-027）
+      2. Preset 不拥有 Artifact 字段（script.json 不写 style）；
+         Proposal 可经 generation_context 携带 preset_id+version 快照
+      3. Preset 不进 Decision Governance（本身非 Proposal，无需审批）
+      4. 跨阶段消费，每阶段只消费自己需要的字段:
+         axis_planner ← narrative_direction
+         storyboard_compiler ← visual_direction.layout + motion_language
+         enrich_content ← visual_direction.color_system + illustration_style
+         render_export ← rendering_defaults
+      5. preset 必须版本化 + source 可追溯（builtin | workspace；
+         无 ai_generated——AI 产出须经用户保存动作落 workspace，C-037）
+      6. 自定义 preset = 参数快照，与 builtin 同构；workspace 快照
+         带 created_from（有基准时）
+      7. UI 文案由参数投影，display.name 是唯一人工字段（防第二事实源）
+      8. 非法枚举拒绝（硬验证），扩展走 schema 版本升级（0.1→0.2），
+         禁止自由文本
+      9. 旧链 script_planner 保留不扩展
+      10. M1 visual_direction 保持独立，经 adapter 语义对齐（不合并）
+      内置预设 v0.1: technical_explainer（默认）/ documentary_story /
+      casual_creator；Schema v0.1: source/created_from/display +
+      narrative_direction(8 字段) + visual_direction(5 字段) +
+      rendering_defaults(3 字段)
+类型: 边界冻结（M4） | 涉及: 模块管线（CreativePreset 配置对象）/
+      A-010 接线规格 | 状态: ✅ 已冻结（用户裁决 2026-08-05）
+```
+
+**C-041 M4-01 Render Manifest Runtime（渲染计划边界，用户裁决 2026-08-05）**
+
+```
+动机: M4 首要验证"决策是否真的影响最终媒体"——避免过早把
+      TTS/ffmpeg/Playwright/GPU 等环境噪音混入架构验证。
+命名: 定名 M4-01 Render Manifest Runtime（非 Production Runner；
+      Runner 是后续里程碑）。
+核心边界: Render Manifest 是 M4 的单一输入（类比 M3 的
+      Proposal → Artifact；M4 为 Render Manifest → Media Runtime）。
+      Manifest 是"渲染计划"，不是 Artifact 复制：只声明 引用了什么
+      scene / 每 scene 的视觉方向 / 每章的渲染默认。
+契约: source_context{preset_id,preset_version} + chapters[]{
+      chapter_id, scene_refs[]{scene_id, visual_direction},
+      narration_ref("script/<chapter_id>"), render_defaults}
+管线: script_workspace → enrich_content → render_manifest_builder
+      → chapter_renderer → HTML artifact（输出 renders/ch01/index.html
+      + manifest.json）
+范围（第一阶段）: ① enrich_content → chapter_generator 编排
+      ② Render Manifest schema ③ preset visual/rendering_defaults
+      消费 ④ 静态 HTML chapter renderer ⑤ manifest 验证器
+不做: TTS / ffmpeg / Playwright 视频输出 / Scene Handoff / UI
+验收: technical_explainer 必须产出 split/mono/diagram 视觉；
+      documentary_story 必须产出 fullscreen/serif/abstract 视觉；
+      两种输出若有差异则证明 preset 非装饰字段（比 UI 更重要）。
+后续: M4-02 Scene Handoff + Proposal Consumption → M4-03 Audio
+      Runtime → M4-04 Browser/FFmpeg Render → M4-05 Final Export。
+      M1 遗留（e2e 模板模式等）属维护债务，不打断主线。
+类型: 边界冻结（M4） | 涉及: 模块管线（render_manifest /
+      chapter_generator / script_pipeline） | 状态: ✅ 已冻结
+      （用户裁决 2026-08-05）
+```
+
+**C-042 M4-02 Scene Handoff Boundary（决策治理桥接，用户裁决 2026-08-05）**
+
+```
+动机: M4-01 证明 Intent → Render 链路，但 scene_plan 未进入 M3
+      Decision Governance（C-031 Decision Matrix / C-036 Dependency
+      Direction / C-037 Authority Boundary 都要求创作性场景决策经
+      Proposal）。跳去 Audio 会造成架构倒挂：
+      scene_plan → Scene Artifact → Human Confirmation 链未闭合。
+方向: Decision Layer → Artifact Layer → Render Layer（单向，不可倒置）。
+核心规则:
+  ① scene_plan 不是 Artifact——planning/scenes/scene_plan.json 保持
+     生成候选位置；禁止 scene_plan → scene.json 直落盘（绕 C-027）。
+  ② Handoff 生成 Proposal——新增 propose_scene_from_plan()：
+     scene_plan step → SceneIR 候选（确定性映射，无 LLM）→
+     Proposal{decision_origin:"system_default", type:"creation",
+     target:{artifact_id:"scene", step_id}, payload:{scene_id,
+     scene_type, description, visual_direction 快照}} → 复用 accept_scene()。
+  ③ 不新增 Scene 状态机——复用 Proposal.status
+     （proposed/accepted/rejected/discarded），不出现
+     generated/waiting_scene/approved_scene。
+  ④ Render Manifest Input Rule（C-036 延伸）——manifest builder MUST
+     consume confirmed scene artifact；scene_plan-only 渲染仅允许
+     transient preview（build_preview_manifest / build_confirmed_manifest
+     显式双模式，避免误用）。manifest 注册 ArtifactStore（generated_from
+     携带 scene 资产版本）→ scene v1→v2 时 manifest 单跳 stale。
+资产形态: scene_plan step → per-step 资产 scene_<step_id>
+      （命名对齐 audio_n_001 约定）；M1 script step 单资产 "scene"
+      不变（apply_scene 按 payload.scene_id 分派）。
+范围: ① Scene Handoff Adapter（scene_plan → Proposal）
+      ② Proposal Payload 映射 ③ Accept 后 Artifact 创建
+      ④ Manifest Gate ⑤ scene_revision per-step 扩展（验收 3 需要）
+不做: Scene Editor / Scene Timeline / Scene 降级 / Audio /
+      Render Video / Batch Scene Approval / UI 新界面
+验收:
+  1. 未 accept scene → build_confirmed_manifest() reject
+  2. accept 后 → scene artifact v1 存在 → manifest generated
+  3. scene v1 → revision → v2 → render_manifest stale（C-036 单跳）
+类型: 边界冻结（M4） | 涉及: 模块管线（scene_handoff / render_manifest /
+      scene_plan / mcp_server） | 状态: ✅ 已冻结（用户裁决 2026-08-05）
+```
+
+**C-043 M4-03 Audio Runtime Contract（用户裁决 2026-08-05）**
+
+```
+动机: 补齐 Render Pipeline 另一条生产支柱：script narration →
+      voice identity → audio artifact → Render Manifest 消费。
+      目标不是"智能配音 Agent"，而是可审计/可恢复/可替换的
+      Audio Runtime。
+核心边界:
+  ① audio artifact = 产物；voice_identity = 生成输入——不混淆
+     （Voice Identity ≠ Voice Decision，M3 原则延续）
+  ② CreativePreset 新增 voice_direction{style, speed, emotion}
+     （schema v0.2，必填）——消费方向 audio_runtime ← preset
+     snapshot；禁止写 script.json.voice_style（第二事实源）
+  ③ TTS Provider 抽象——generate_audio(text, voice_identity,
+     output_path)；MVP EdgeTTS（快/稳/无 GPU/易验收）；后续
+     CosyVoice/IndexTTS/OpenVoice 只是 provider；provider 只改
+     audio artifact，不改 script/scene/proposal/decision_log
+  ④ Runtime checkpoint（沿用 A-011）——audio_generate 状态
+     pending/running/done/failed；失败 resume 只重试失败章
+     （ch04 retry，ch01-03 skip），不重新生成全部
+  ⑤ Render Manifest 接线——manifest 章节声明增加 audio_ref
+     （audio/chapter_XX.wav）；narration_ref 保持 script 来源
+     （不覆盖）；链: script narration → audio artifact → render
+     manifest；confirmed 模式要求 audio_ref 非空（无 audio → reject
+     列章节）
+产物形态: audio/artifacts/chapter_XX.wav + audio/audio_manifest.json
+      （audio_manifest_version / source_context{script_version,
+      preset_id} / voice_identity{voice_id, provider} /
+      chapters[]{chapter_id, narration_ref, audio_artifact, duration}）
+不做: 声音克隆 UI / 多角色自动识别 / 情绪自动控制 / AI 选择声音 /
+      lip sync / 字幕时间轴同步（这些会重新进入 Decision Governance）
+验收:
+  1. Artifact Boundary——audio 生成 = artifact 创建，script 不被修改
+  2. Resume——ch1✓ ch2✓ ch3 failed → resume 只重试 ch3
+  3. Manifest Integration——无 audio → confirmed render reject；
+     有 audio → manifest valid
+  4. Provider Swap——同一输入 EdgeTTS/Mock 只改变 audio artifact
+类型: 边界冻结（M4） | 涉及: 模块管线（audio_runtime / creative_preset /
+      render_manifest / script_pipeline） | 状态: ✅ 已冻结
+      （用户裁决 2026-08-05）
+```
+
+**C-044 M4-04 Temporal Composition Contract（用户裁决 2026-08-05）**
+
+```
+动机: Scene/Audio/Manifest 三者已具备（M4-01/02/03），但"什么时候出现"
+      无时间事实层——scene duration 靠 renderer 猜、字幕无时间锚点、
+      Render Manifest 面临时序字段膨胀。Timeline 不是新功能，是
+      下一阶段把三个时间事实统一起来的中间层。
+命名: 编排型 Timeline（Temporal Composition Contract），不是编辑型
+      Timeline（明确区别于 Translate-video-WebUI：无 drag/split/merge/
+      patch/CRDT）。
+方向: Scene Artifact + Audio Artifact + Audio Boundary Artifact →
+      Timeline IR → Final Renderer（M4-05 消费）。
+核心边界:
+  ① Audio boundaries = primary temporal source；subtitle track =
+     boundaries projection（不绑死 TTS——未来字幕文本修改/ASR 校正/
+     多语言只换投影源，不改时间事实层）。boundary_version "0.1"：
+     source{audio_artifact, voice_identity, script_version} +
+     segmentation{method: "boundary"|"text_ratio"} +
+     segments[{segment_id = script 节点 id（稳定映射，不依赖数组
+     index）, text, start, end}]。boundary → 节点映射确定性（文本
+     包含匹配，顺序先匹配）；任一无匹配节点 → 整章 text_ratio 回退
+     并标记（不伪造精确时间）。
+  ② Scene allocation = text_ratio composition decision，非真实时间——
+     timeline metadata.scene_allocation{method:"text_ratio",
+     status:"estimated"}；C-033 教训延续：禁止 confidence/score
+     （估算 ≠ 模型置信度）。冻结条款：未来 Timeline UI 不得把
+     estimated 时间当作人工确认过的事实时间。
+  ③ Timeline IR 独立注册——ArtifactStore artifact "timeline"（根指针
+     timeline.json + versions/timeline_vN.json），generated_from
+     双向：scene_<step_id> 版本 + audio_manifest 版本；Timeline 不
+     复制 timing 事实到 scene/manifest（禁止三份事实）。Timeline 是
+     全局连续时间线（chapter N 起始 = 前章时长累积）。
+  ④ audio_manifest 入 ArtifactStore（版本化 artifact）——audio
+     regenerate → audio_manifest vN+1 → timeline 单跳 stale
+     （C-036 补齐；C-043 产物形态中 audio/audio_manifest.json 位置
+     修订为 ArtifactStore 根指针 + versions/audio_manifest_vN.json）。
+     仅"有新生成章节"时写（全 skip 重跑不虚增版本 → 不假 stale）。
+  ⑤ Render Manifest 消费 Timeline——confirmed 模式 gate：无 timeline
+     → reject；manifest generated_from 增加 timeline 边（C-036 单跳：
+     timeline 变化 → manifest stale）。preview 模式不要求（transient）。
+范围: ① audio_manifest 版本化 ② Boundary Artifact 落盘
+      （audio/boundaries/chapter_<id>.boundaries.json）
+      ③ TimelineIR schema（timeline_version "0.1"）
+      ④ Timeline Assembly（scene allocation + subtitle timing +
+         audio track，确定性无 LLM）
+      ⑤ Render Manifest 消费 ⑥ checkpoint timeline_assembly（单阶段，
+         确定性组装无 per-chapter 失败语义；stale 时重组装）
+不做: Timeline UI / 人工剪辑 / AI 自动重排 / 多轨编辑器 / 字幕编辑器 /
+      字幕文本编辑
+验收:
+  1. scene v1→v2 → timeline stale（C-036 单跳）
+  2. audio 重生成 → audio_manifest vN+1 → timeline stale
+  3. subtitle track = boundaries projection（非 LLM 生成）
+  4. scene allocation 确定性（text_ratio）+ status:"estimated"
+  5. 无 timeline → build_confirmed_manifest() reject
+类型: 边界冻结（M4） | 涉及: 模块管线（audio_runtime / timeline_assembly /
+      render_manifest / script_pipeline） | 状态: ✅ 已冻结
+      （用户裁决 2026-08-05）
+```
+
+**C-045 M4-05 Render Execution Contract（用户裁决 2026-08-05）**
+
+```
+动机: Timeline IR 就绪（M4-04），但 Timeline → 媒体文件的消费协议缺失——
+      各 renderer 自行解析时间/声明 = 隐式耦合。M4-05 定名 Render
+      Execution Contract（非 Final Render——不提前绑定实现）。
+方向: Timeline IR → Render Job → Renderer Adapter → Render Artifact
+      （ArtifactStore 注册）。
+核心边界:
+  ① Render Job = 执行请求（不是渲染逻辑）——render_job_version "0.1" +
+     timeline_ref{artifact:"timeline", version} + output{format,
+     resolution} + renderer{provider}。job 只声明"用什么渲染什么"，
+     渲染逻辑在 provider。执行时校验 timeline_ref.version == 当前
+     timeline 版本（C-036 RC-2 依赖校验延续；不一致 → reject）。
+  ② RendererProvider 抽象（同 AudioProvider 模式）——render(job,
+     workspace_dir, chapter_id, timeline, output_path) → {artifact,
+     duration}。v0.1 provider 集: mock（MVP，确定性——消费 timeline
+     audio 项时长写假媒体字节）/ ffmpeg（真实——ffmpeg 6.0 环境已
+     确认：color 底 + 章节音频 → mp4，shutil.which 探测）。provider
+     只改 render artifact——不触碰 script/scene/audio/timeline
+     （验收 2）。注: HtmlRenderer provider 化随 M4-06（M4-01 HTML
+     chapter renderer 保持 preview 路径，不重复 provider 化）。
+  ③ Render Artifact 注册 ArtifactStore（artifact "render_execution"）
+     ——content = {render_job_version, timeline_ref, renderer, output,
+     chapters[{chapter_id, artifact, duration, status}]}；
+     generated_from = [{timeline, vN}] → timeline vN+1 →
+     render_execution 单跳 stale。可追溯句: timeline v2 + renderer
+     config = render artifact。reconcile：内容不变不 bump（同 timeline
+     模式，防假 stale）。
+  ④ checkpoint render_execution per-chapter（done/failed）——失败不
+     中断整批，resume 只重试失败章（验收 3）；skip 章节条目累积保留
+     （同 audio_manifest 语义）。
+  ⑤ Timeline gate：无 timeline → reject（验收 1）。render_manifest
+     （视觉声明计划）由具体 provider 内部消费；执行层唯一硬输入 =
+     timeline（时间事实层）。
+产物形态: renders/final/chapter_<id>.{mock|mp4} + ArtifactStore
+      "render_execution"（v0.1 按章产物；整片拼接 video.mp4 随 M4-06
+      真实合成，不提前做 concat）。
+范围: ① Render Job schema ② RendererProvider + Mock/FFmpeg ③ 执行
+      runtime（per-chapter + checkpoint + reconcile）④ render artifact
+      注册 ⑤ CLI script render-execute ⑥ smoke_m4_05（真实 ffmpeg）
+不做: 整片拼接 / HTML provider 化 / 字幕烧录 / 视频质量调优 /
+      playwright 截图合成 / 渲染队列 / UI
+验收:
+  1. 无 timeline → run_render_execution() reject
+  2. provider swap（mock ↔ ffmpeg）→ render artifact 不同，且
+     script/scene/audio/timeline 均不变
+  3. ch3 渲染失败 → resume 只重试 ch3（ch1/2 skip，不重新渲染）
+类型: 边界冻结（M4） | 涉及: 模块管线（render_execution / render_job /
+      script_pipeline / main） | 状态: ✅ 已冻结（用户裁决 2026-08-05）
 ```
 
 ## 三、销账规则

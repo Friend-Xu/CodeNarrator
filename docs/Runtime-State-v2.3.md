@@ -123,7 +123,7 @@ draft | approved
 | material | `material.json` | 素材条目（含资产状态 requested/provided/verified） | 外壳 |
 | knowledge | `knowledge.json` | 事实表/术语表（带源引用） | 外壳 |
 | outline | `outline.json` | 章节 + 目的 + 秒数预算 | 外壳 |
-| script | `script.json` | 章节 + 步（narration/purpose/visual_hint/duration/step.status） | 外壳 + 步级（content 内） |
+| script | `script.json` | 章节 + 步（narration/purpose/visual_hint/duration/fact_refs/step.status；fact_refs 为 A-009 步→事实引用） | 外壳 + 步级（content 内） |
 | scene | `scenes/scene_<step_id>.json` | Scene IR（tagged union + references） | 外壳 |
 | preview | `previews/preview_<step_id>.html` | 渲染产物 | 外壳 |
 | audio | `audio/audio_<step_id>.mp3` | voice/path/expected-actual duration/boundaries（M2 正式化，F-01） | 外壳 |

@@ -211,18 +211,19 @@ Affected: Runtime-State 5.1（Proposal Entity）/ UI-Interaction 5.1 + 6.4 /
 
 ### 3.3 Outline Candidate（大纲候选）
 
-状态：M1 链路落地 | 范围：生成候选、用户选择、形成大纲资产 | 延后：大纲编辑器、章节级操作（M2 完整）
+状态：M1 链路落地 | 范围：选版式、生成候选、用户选择、形成大纲资产 | 延后：附修改要求重写、大纲编辑器、章节级操作（M2 完整）
 
-1. 系统提案 3 版大纲 + 每章秒数预算
-2. 系统产生候选，用户选择其中一个；用户可同时附修改要求（如"选 B，第 4 章放入 X"）
-3. 附修改要求时：系统重写大纲 → 新版本 → 再次候选/确认
-4. 用户确认后大纲定稿（draft → approved）
+1. 用户选择大纲版式（由浅入深 / 按场景 / 按痛点——预制版式卡，无默认必须选）
+2. 系统按所选版式提案 1 版大纲 + 每章秒数预算（含开场钩子 / 反直觉点 / 章节事实依据；版式可换：原候选丢弃，重新生成）
+3. 用户确认后大纲定稿（draft → approved）；定稿内容（钩子/反直觉点/章节目的/时长/事实依据）持续可查看
+4. 延后（M2）：附修改要求重写（"选 B，第 4 章放入 X" → 系统重写 → 再次候选/确认）
 
 ### 3.4 Script Step Generation（脚本步生成）
 
-1. 初稿按步生成（每步：narration / purpose{intent, key_message} / visual_hint / duration_sec）
-2. 生成过程步进呈现（步生成即可见，非一次性全文）
-3. 每步落为 draft 资产；步内场景（Scene IR）按 3.6 生成
+1. 系统先为每章生成**步计划**（A-009：每步 key_message / intent / duration_sec / visual_hint / fact_refs——步数由内容决定，非固定模板；计划失败降级模板）
+2. 初稿按步生成（每步：narration / purpose{intent, key_message} / visual_hint / duration_sec / fact_refs；逐步生成时注入前步口播保持连贯）
+3. 生成过程步进呈现（步生成即可见，非一次性全文）
+4. 每步落为 draft 资产；步内场景（Scene IR）按 3.6 生成
 
 ### 3.5 Step Review（步审阅）
 

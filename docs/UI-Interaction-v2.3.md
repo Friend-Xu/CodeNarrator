@@ -86,8 +86,13 @@ Application Shell
 
 ### 1.4 布局结构
 
+- **Application Shell 三区**（2026-08-04 冻结，C-038）：
+  - **Left：Navigation**（垂直导航——空间结构，**非流程阶段映射**）
+  - **Center：Primary Workspace**（视图内容区）
+  - **Right：Context / Review / Detail**（ActivityStream 常驻右列）
 - 每个视图 = **视图内容区** + **常驻右列 ActivityStream**（F3）
 - 早期"18/52/30 三栏"草案被本结构取代（2026-08-03 冻结）；分区比例不冻结，由实现决定
+- **Non-goal（C-038）**：导航项不得映射为流程阶段（禁止 ①素材→②脚本→③场景→④声音→⑤导出 式编号与顺序），导航是空间不是流程
 
 ---
 
@@ -134,7 +139,7 @@ Application Shell
 ### 3.1 Overview（事项驱动）
 
 - **项目状态地图**：资产状态卡（素材/知识/大纲/脚本/场景），显示 draft/approved + 派生标记（stale 等投影）；**无流程箭头**（资产可回溯，不表示流水线）
-- **待处理事项区**：嵌入 MaterialRequest 卡与 Proposal 卡（Creation Proposal：大纲候选 / 素材请求）
+- **待处理事项区**：嵌入 MaterialRequest 卡与 Proposal 卡（Creation Proposal：大纲候选 / 素材请求）；大纲候选前先选版式（A-008：OutlineStyleCard，无默认必须选）
 - 允许：查看状态、处理素材请求、选择大纲、查看知识摘要
 - 禁止：步审阅、场景操作、主动 AI 洞察（Dashboard 洞察卡已砍出 M1）
 
@@ -143,7 +148,8 @@ Application Shell
 ```
 StepCard 流（每步一张卡）
     ├── Narration Preview（文案预览，只读）
-    ├── Visual Intent（画面意图，只读）
+    ├── Visual Intent（画面意图，只读——key_message + visual_hint + 场景类型
+    │    [Matrix 默认 + 变体降级] + 依据事实数，投影自 A-009 字段）
     ├── Duration Estimate（时长估算，只读）
     └── Actions: [Request Revision] [Approve]
 ```
@@ -151,11 +157,13 @@ StepCard 流（每步一张卡）
 - **M1 无直接内容编辑（F2）**：无 textarea / input / slider；任何修改进入 **Revision Request Flow**（5.1），不在卡片内联编辑
 - 批准：draft → approved（对应 Workflow 8 确认模型；已确认步被修改范围波及时显示"待确认重写"投影）
 - 布局：卡片流 + Preview Canvas（选中步联动预览）+ 常驻右列 ActivityStream
+- **画布联动**：场景资产记录生成步（generated_from 边 step_id，C-035 溯源）；选中步 = 该步场景 → 真实场景 HTML，否则 → 步意图预览（场景类型/视觉提示/要点，确定性投影，不产假画面）
 - 禁止：直接编辑 narration、直接改 Scene IR、Timeline
 
 ### 3.3 Scene Preview（观察驱动——单步观察，写死）
 
 - 单步预览（选中 step → 该步画面），**无 Timeline / 无全片时间线**
+- 生成门控：场景缺失 / 失效 / 不属于选中步 → 可「为 Step X 生成场景」（单场景资产按步覆盖，C-036 重新确认）；该步已有场景 → 走修订流不重复创建
 - 素材需求显示：场景引用的资产缺失时显示需求状态（投影自 AssetRequirement 视图）与处理入口
 - 禁止：拖动画面、修改节点、调整布局（= M4 Scene Designer）；M1 的反馈入口是 [Request Revision]（经 5.1），不是画面直接操作
 
@@ -174,8 +182,8 @@ StepCard 流（每步一张卡）
 | 修改脚本（反馈） | WF-4 | Proposal（Revision） | ChangePreviewPanel | ✅ |
 | 批准步骤 | WF-8 | Artifact Transition（draft→approved） | StepCard | ✅ |
 | 查看生成过程 | Session | Execution Event | ActivityStream | ✅ |
-| 选择大纲 | WF-3 | Proposal（Creation） | ProposalCard | ✅ |
-| 确认高风险操作 | WF-8 | Approval Transaction | ProposalCard（两段式） | ✅ |
+| 选择大纲 | WF-3 | Proposal（Creation） | OutlineStyleCard + 大纲提案卡（A-008） | ✅ |
+| 确认高风险操作 | WF-8 | Approval Transaction | 确认 Dialog（两段式） | ✅ |
 | 修改章节 | WF-4 | Revision Scope（chapter） | — | ❌（M3） |
 | Restore | WF-9 | Version Pointer | — | ❌（M2+） |
 | 场景直接编辑 | WF-3.6 | selection_origin=user | — | ❌（M4） |
@@ -292,9 +300,12 @@ MaterialRequestCard
 |----|------|
 | Purpose | 单步画面预览（Scene IR 渲染产物） |
 | Input | preview 资产（scene 渲染 HTML）投影；素材缺失时的占位符状态 |
-| Display | Ready / Rendering（执行态投影）/ Stale / Error 投影 |
+| Display | 三种状态投影：① 真实场景（场景属于选中步：generated_from 边 step_id 匹配）→ 场景 HTML；② 步意图预览（场景未生成/不属于选中步）→ 场景类型（Matrix 默认 + 变体降级）+ visual_hint + key_message + 时长（确定性投影，不产假画面）；③ Ready / Rendering / Stale / Error |
 | Allowed | 选中步切换；触发 [Request Revision] |
 | Forbidden | 画面直接操作（拖动/编辑/布局——M4）；Timeline |
+
+> 联动依据（C-035 溯源）：场景资产 generated_from 边携带 step_id——场景属于哪一步可查；
+> 旧资产缺省 "?"（视为不属于任何步 → 意图预览）。
 
 ### 6.6 ActivityStream（跨视图常驻区域）
 
