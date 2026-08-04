@@ -27,6 +27,7 @@
 | A-017 | M4-05 Render Execution Contract（Timeline IR → Render Job → Renderer Adapter → Render Artifact） | 规则修订 | 模块管线（render_execution / render_job / script_pipeline） | ✅ 已登记（M4-05 冻结 2026-08-05；实现中） |
 | A-018 | M4-06A Final Composition Contract（Chapter Render Artifact → Final Composition → Final Media Artifact） | 规则修订 | 模块管线（final_composition / final_manifest / render_execution / script_pipeline） | ✅ 已冻结（M4-06A PASS 2026-08-05 → M4 Freeze Candidate；实现完成） |
 | A-019 | M4-06B Final Artifact GUI Projection（GUI 不创造事实，只投影 final_artifact 元数据） | 规则修订 | UI（script_api / server / App.tsx）/ script_pipeline | ✅ 已冻结（M4-06B PASS 2026-08-05；实现完成） |
+| A-020 | M5-01 Timeline Fact Correction Contract（Timeline Artifact 受控事实修正：Correction Proposal → Human Confirm → Timeline Patch → vN+1；非编辑器） | 边界冻结（M5） | 模块管线（timeline_assembly / correction / script_pipeline）/ UI（Correction Review） | ✅ 已冻结（M5-01 冻结 2026-08-05；契约冻结，实现未开始） |
 
 ## 二、审计发现（三文档一致性审计，2026-08-03）
 
@@ -1074,6 +1075,64 @@ Gate:
      导出仍 propose_finalize → human confirm → apply
 类型: 边界冻结（M4） | 涉及: UI（script_api / server / App.tsx）/
       script_pipeline | 状态: ✅ 已冻结（用户裁决 2026-08-05）
+```
+
+**C-048 M5-01 Timeline Fact Correction Contract（用户裁决 2026-08-05）**
+
+```
+动机: M4 FROZEN 后时间事实层（Timeline IR）已闭环——缺"人工修正通路"。
+      C-044 冻结 scene allocation status:"estimated"（禁 confidence，
+      C-033 教训）预留的缺口正是：人工把 estimated 修正为 confirmed。
+      M5 不是开启编辑能力，而是补齐 M4 已埋下的时间事实治理。
+      命名收紧：Timeline Fact Correction Contract（时间事实修正契约），
+      非 Timeline Editor——Timeline = 生成系统时间组合契约
+      （编译器 IR 类比）；防"语义漂移"（漂移成剪辑软件）。
+核心边界:
+  ① Correction 对象 = Timeline Artifact 唯一。只修改 timeline；
+     Script / Scene / Audio Artifact 全部 immutable。
+  ② Patch-first：Timeline v1 + TimelinePatch → Timeline v2。
+     禁止直接 mutate Timeline——延续 Artifact + Patch + New Version
+     一致模型（Timeline 不是特殊对象）。
+  ③ Proposal → Human Confirm 治理复用（M3 ProposalService，
+     decision_origin=human；Proposal 不落资产，patch 落盘即事实）。
+  ④ 三类 Correction Type（v0.1 收紧，防万能桶）：
+     R-T01 subtitle_shift——整体平移 ONLY：start += delta; end += delta
+       （长度不变）；改变长度 → 未来新增 subtitle_boundary_adjustment
+       （v0.1 不做）。
+     R-T02 scene_duration_adjustment——Timeline allocation patch，
+       scene 资产不动；作用域 = 章内重分配（chapter scope）；
+       MUST NOT modify audio track duration——audio 是 primary
+       temporal source（C-044）；跨 chapter 会破坏 audio manifest /
+       chapter render boundary / final composition 顺序。
+     R-T03 audio_boundary_alignment（原名 Audio Alignment Correction，
+       改名）——修的是 Timeline scene ↔ boundary projection 对齐关系；
+       Audio Artifact immutable；符合 C-044 boundaries = primary
+       temporal source。
+  ⑤ Patch 审计天然存在：timeline/patches/patch_<seq>.json +
+     before/after 完整对照 + decision_origin（回滚容易 = 反向 patch；
+     Decision Governance 复用）。
+  ⑥ 下游消费：timeline vN+1 → render_execution / final_artifact
+     单跳 stale（C-036）；audio/scene/script 版本不动。
+范围: M5-01 契约冻结（本条目即冻结契约）；实现随 M5-02 Patch Model →
+      M5-03 Correction Runtime → M5-04 Correction Review GUI
+不做（防滑坡成"AI 剪辑软件"）:
+  - Timeline Canvas / Drag Editing / Multi-track Mixing
+  - Automatic Re-timing / AI Subtitle Rewrite / Audio Stretching
+  - 自动重排 scene / AI 改镜头
+  - Timeline Visualization 本体（后续可选）
+GUI: Correction Review（非 Timeline UI / Timeline Editor）——显示
+      发现的问题 → 生成 Correction Proposal → 确认 → 生成 Patch；
+      可以没有时间轴（例如"字幕对齐问题：当前 12.3-15.8，建议
+      13.1-16.6，[Reject] / [Confirm Correction]"）。
+验收（实现期）:
+  A. subtitle_shift 只平移（start/end 同 delta），长度变更被拒
+  B. scene_duration_adjustment 不改变 audio track duration
+     （章内重分配）
+  C. patch 落盘含 before/after + decision_origin；回滚 = 反向 patch
+  D. timeline vN+1 后 render/final stale 单跳；audio/scene/script
+     版本不变
+类型: 边界冻结（M5） | 涉及: 模块管线（timeline_assembly / correction /
+      script_pipeline）/ UI（Correction Review）| 状态: ✅ 已冻结（用户裁决 2026-08-05）
 ```
 
 ## 三、销账规则
