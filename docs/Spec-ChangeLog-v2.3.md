@@ -29,6 +29,7 @@
 | A-019 | M4-06B Final Artifact GUI Projection（GUI 不创造事实，只投影 final_artifact 元数据） | 规则修订 | UI（script_api / server / App.tsx）/ script_pipeline | ✅ 已冻结（M4-06B PASS 2026-08-05；实现完成） |
 | A-020 | M5-01 Timeline Fact Correction Contract（Timeline Artifact 受控事实修正：Correction Proposal → Human Confirm → Timeline Patch → vN+1；非编辑器） | 边界冻结（M5） | 模块管线（timeline_assembly / correction / script_pipeline）/ UI（Correction Review） | ✅ 已冻结（M5-01 冻结 2026-08-05；契约冻结，实现未开始） |
 | A-021 | M5-02 TimelinePatch Model（三类 Correction Patch：schema / validator / serialization / inverse；provenance + scope 字段冻结） | 边界冻结（M5） | 模块管线（timeline_patch）/ script_pipeline | ✅ 已登记（M5-02 冻结 2026-08-05；实现完成） |
+| A-022 | M5-03 Timeline Correction Runtime（已确认 Patch 的确定性执行器：base version check → apply → vN+1 → stale 单跳；消费状态防重复） | 边界冻结（M5） | 模块管线（correction / timeline_assembly / script_pipeline） | ✅ 已登记（M5-03 冻结 2026-08-05；实现中） |
 
 ## 二、审计发现（三文档一致性审计，2026-08-03）
 
@@ -1160,7 +1161,9 @@ GUI: Correction Review（非 Timeline UI / Timeline Editor）——显示
        end += delta（TimelineItem 无 duration 字段——[start,end) 承载，
        end = start + duration 表达）；delta ≠ 0。
      - audio_boundary_alignment：只允许 scene 轨道（禁 audio 轨道）；
-       对齐平移（start/end 同移 delta，长度不变）。
+       start 对齐（start += delta，end 不动）——连续时间线内平移类
+       单 item 必然重叠/越界，对齐只动 start（2026-08-05 实现期修正：
+       原"start/end 同移"在连续时间线上无法合法应用）。
   ③ 两个冻结字段（C-048 ⑤ 补强）：
      - scope: Literal["chapter"]——禁 global（防未来破坏音频锚点；
        R-T02 MUST NOT modify audio duration 的 schema 防线）。
@@ -1185,6 +1188,75 @@ GUI: Correction Review（非 Timeline UI / Timeline Editor）——显示
      timeline_version（版本锚点）
 类型: 边界冻结（M5） | 涉及: 模块管线（timeline_patch）/ script_pipeline
       | 状态: ✅ 已冻结（用户裁决 2026-08-05）
+```
+
+**C-050 M5-03 Timeline Correction Runtime（用户裁决 2026-08-05）**
+
+```
+动机: TimelinePatch（M5-02）落地为执行器。定位：Timeline Patch 是
+      "事实修复机制"，不是"编辑能力"——目标是让生成系统具备人工
+      纠错能力，不是变成剪辑软件（Git commit / DB migration /
+      adjustment layer 类比：Timeline vN + Patch → vN+1，因果链
+      可审计；直接写 timeline.json 会丢失"谁改的/为什么改/能否
+      撤销/下一版来源"）。
+核心边界:
+  ① 范围最小化：TimelinePatch → Patch Executor → Timeline vN+1。
+     确定性执行器——无 LLM、无自动检测、无 AI 推荐、无自动对齐。
+  ② 版本锚点：patch.created_from.timeline_version == 当前 timeline
+     版本，否则 reject（stale patch）。不自动 rebase——无 CRDT/merge
+     语义；先应用其依赖补丁或重建。
+  ③ 消费状态（防重复）：timeline artifact doc 层 meta.applied_patches
+     （ArtifactStore.write 扩展 meta 参数——content 层 TimelineIR
+     不动，时间事实层零污染）；重复 apply → reject。校验顺序：消费
+     状态先于版本锚点（已消费的 patch 直接拒绝，比 stale 更精确；
+     若先查版本，重复应用会被 stale 检查先拦截，消费链形同虚设——
+     2026-08-05 实现期修正）。Proposal 层第二道防线：accepted 不可
+     再转（ProposalService）。
+  ④ before 校验：target 当前窗口 == patch.before，不符 reject
+     （时间线被外部修改过）。
+  ⑤ 三类 apply：
+     - subtitle_shift：平移（start/end 同移 delta，时长不变）。
+     - audio_boundary_alignment：start 对齐（start += delta，end
+       不动——M5-02 schema 保证；连续时间线内平移类单 item 必然
+       重叠/越界，对齐只动 start，2026-08-05 实现期修正）。
+     - scene_duration_adjustment：后序吸收——target 之后的章内
+       scene items start 顺延 delta；章尾 item end 锚定 audio 章尾
+       （不变）；target 为章末 scene → reject（无后序吸收者：
+       正 delta 破章尾锚点，负 delta 破坏连续性）；章窗约束——
+       target 新 end 不得超出 audio 章尾（delta ≤ 章内剩余时长，
+       2026-08-05 实现期修正）。
+  ⑥ 后置校验：scene/audio track 内 start 有序 + 无重叠 + 章内 scene
+     不越界（gap 合法）；subtitle track 只要求 start 有序——平移导致
+     相邻字幕时间重叠是字幕修正的合法结果（显示计划事实，非完整性
+     错误；2026-08-05 实现期修正：原"全轨道无重叠"会使 subtitle_shift
+     在连续字幕轨上几乎不可用）。
+  ⑦ Artifact graph：apply 只写 timeline vN+1（generated_from 边
+     保持原样——patch 不改变依赖）；render/final 单跳 stale
+     （C-036）；audio/scene/script 版本不动（byte invariant）。
+  ⑧ Proposal 接线（薄）：propose_correction（patch 落盘 →
+     type="correction" proposal 引用 patch_id）→ accept_correction
+     （apply 成功 → transition accepted → decision_log C-035）。
+     不做 Proposal 图 / 自动批。
+  ⑨ CLI/workspace：script correct --patch patch_001（对齐 M4
+     每段 CLI 模式）；GUI 属 M5-04。
+滑坡红线（落档）: 若未来出现大量"拖动字幕 / 改镜头长度 / 重排
+      场景 / 调整节奏"需求——不是继续扩 Patch，应重新评估是否
+      进入视频编辑器领域（本契约定位：生成系统人工纠错，非剪辑
+      软件；M5 是时间事实治理的补齐，不是开启编辑能力）。
+验收:
+  A. byte invariant——apply 后 script/scene/audio/audio_manifest/
+     render 文件 hash 不变；仅 timeline / decision_log / stale
+     变化（唯一允许）
+  B. 单跳 stale——timeline v2 → render/final stale；
+     audio/scene/script 不 stale（非时间事实消费者）
+  C. 三 patch 行为——subtitle_shift 平移时长不变；scene 章内吸收
+     （scene1 +2 → scene2 顺延，audio 0-10 不变，章尾锚定）；
+     audio_boundary_alignment 只改 scene allocation（audio 窗口
+     不变）
+  D. duplicate 拒绝 + base version 拒绝 + before mismatch 拒绝
+类型: 边界冻结（M5） | 涉及: 模块管线（correction / timeline_assembly /
+      script_pipeline）/ ArtifactStore（meta 扩展）| 状态: ✅ 已冻结
+      （用户裁决 2026-08-05）
 ```
 
 ## 三、销账规则

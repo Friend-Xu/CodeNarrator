@@ -197,6 +197,28 @@ def script_compose(workspace, provider):
     print(f"Manifest: {workspace}/renders/final_manifest.json")
 
 
+@script.command("correct")
+@click.option("--workspace", required=True, help="工作区目录")
+@click.option("--patch", "patch_id", required=True,
+              help="已落盘 patch id（timeline/patches/patch_<seq>.json）")
+def script_correct(workspace, patch_id):
+    """M5-03 Timeline Correction：Timeline vN + Patch → Timeline vN+1。
+
+    确定性执行器（已确认 Patch，无 LLM）；版本锚点校验（stale patch
+    拒绝，不 rebase）；消费状态防重复；apply 只写 timeline →
+    render/final 单跳 stale（C-036）。
+    """
+    from src.modules.script_pipeline import ScriptWorkspace
+    try:
+        result = ScriptWorkspace(workspace).run_correction(patch_id)
+    except ValueError as e:
+        raise click.ClickException(str(e))
+    print(f"Correction Applied: {workspace}/timeline.json"
+          f"（patch={patch_id}, timeline v{result['timeline_version']},"
+          f" status={result['status']}）")
+    print("Render/Final stale 单跳传播（C-036）；audio/scene/script 不变")
+
+
 def _load_audit(audit: str | None) -> dict | None:
     if not audit:
         return None

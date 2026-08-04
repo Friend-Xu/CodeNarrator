@@ -30,7 +30,7 @@ class ArtifactStore:
     # ── 读写 ───────────────────────────────────────────────
 
     def write(self, artifact_id: str, content: dict, generated_from: list[dict] | None = None,
-              status: str = "draft") -> int:
+              status: str = "draft", meta: dict | None = None) -> int:
         cur = self.read(artifact_id)
         version = (cur["version"] if cur else 0) + 1
         doc = {
@@ -41,6 +41,8 @@ class ArtifactStore:
             "generated_from": generated_from or [],
             "content": content,
         }
+        if meta is not None:
+            doc["meta"] = meta  # 消费状态等 doc 层元数据（C-050 ③：不进 content）
         (self.versions_dir / f"{artifact_id}_v{version}.json").write_text(
             json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
         (self.root / f"{artifact_id}.json").write_text(

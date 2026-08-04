@@ -99,15 +99,24 @@ def test_window_no_duration_field():
         make_patch(after={"start": 10.0, "end": 20.0, "duration": 10.0})
 
 
-# ── R-T03：audio_boundary_alignment（Audio immutable）─────────
+# ── R-T03：audio_boundary_alignment（Audio immutable；start 对齐）──────
 
 def test_alignment_valid():
     p = make_patch(patch_type="audio_boundary_alignment",
                    target=PatchTarget(track="scene", item_ref="scene_ch_01_s01"),
-                   delta_sec=-0.3,
+                   delta_sec=0.5,
                    before=PatchWindow(start=10.0, end=18.0),
-                   after=PatchWindow(start=9.7, end=17.7))
-    assert p.delta_sec == -0.3
+                   after=PatchWindow(start=10.5, end=18.0))  # start 对齐，end 不动
+    assert p.after.end == p.before.end
+
+
+def test_alignment_rejects_end_move():
+    with pytest.raises(ValueError, match="end 不动"):
+        make_patch(patch_type="audio_boundary_alignment",
+                   target=PatchTarget(track="scene", item_ref="scene_ch_01_s01"),
+                   delta_sec=0.5,
+                   before=PatchWindow(start=10.0, end=18.0),
+                   after=PatchWindow(start=10.5, end=18.5))
 
 
 def test_alignment_rejects_audio_track():

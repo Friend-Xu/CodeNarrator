@@ -196,6 +196,19 @@ class ScriptWorkspace:
         from src.modules.render_execution.runtime import run_render_execution
         return run_render_execution(str(self.dir), provider=provider)
 
+    def run_correction(self, patch_id: str) -> dict:
+        """M5-03 Timeline Correction（A-022/C-050）：Timeline vN + Patch → vN+1。
+
+        确定性执行器（无 LLM）；版本锚点校验（stale patch 拒绝，不
+        rebase）；消费状态防重复（meta.applied_patches）；apply 只写
+        timeline（generated_from 边原样）→ render/final 单跳 stale。
+        """
+        if not self.checkpoint_path.exists():
+            raise ValueError("无 checkpoint——先用 create 创建工作区")
+        from src.modules.correction import apply_patch
+        from src.services.timeline_patch import load_patch
+        return apply_patch(str(self.dir), load_patch(str(self.dir), patch_id))
+
     def run_final_composition(self, provider=None) -> dict:
         """M4-06A Final Composition（A-018/C-046）：chapter render artifacts
         → final media artifact。

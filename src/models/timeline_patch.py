@@ -10,7 +10,8 @@ provenance（created_from）保证半年后可追溯"为何存在"。
 匹配；delta 与 after 一致性（可验证，非冗余）；窗口合法（end >= start）。
 subtitle_shift 纯平移（长度不变）；scene_duration_adjustment 只改 end
 （TimelineItem 无 duration 字段——[start,end) 承载，end = start + duration）；
-audio_boundary_alignment 对齐平移（start/end 同移，长度不变）。
+audio_boundary_alignment = start 对齐（start += delta，end 不动——对齐
+boundary 边界；连续时间线内平移类单 item 必然重叠/越界，故对齐只动 start）。
 """
 
 from __future__ import annotations
@@ -90,12 +91,18 @@ class TimelinePatch(BaseModel):
     @model_validator(mode="after")
     def _delta_consistency(self) -> "TimelinePatch":
         t = self.patch_type
-        if t in ("subtitle_shift", "audio_boundary_alignment"):
-            # 平移类：start/end 同移 delta，长度不变
+        if t == "subtitle_shift":
+            # 纯平移：start/end 同移 delta，长度不变
             if abs(self.after.start - (self.before.start + self.delta_sec)) > 1e-6:
                 raise ValueError("平移类 patch: after.start 必须 = before.start + delta_sec")
             if abs(self.after.end - (self.before.end + self.delta_sec)) > 1e-6:
                 raise ValueError("平移类 patch: after.end 必须 = before.end + delta_sec")
+        elif t == "audio_boundary_alignment":
+            # 边界对齐：start 对齐 boundary（start += delta；end 不动）
+            if abs(self.after.start - (self.before.start + self.delta_sec)) > 1e-6:
+                raise ValueError("对齐类 patch: after.start 必须 = before.start + delta_sec")
+            if abs(self.after.end - self.before.end) > 1e-6:
+                raise ValueError("对齐类 patch: end 不动（只对齐 start 边界）")
         else:  # scene_duration_adjustment：start 不变，只改 end（时长变化）
             if self.delta_sec == 0:
                 raise ValueError("scene_duration_adjustment: delta_sec 不能为 0（须改变时长）")
