@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from src.core.artifacts import ArtifactStore
+from src.modules.correction import accept_correction, propose_correction
 from src.modules.preset_registry import PresetRegistry
 from src.modules.script_pipeline import ScriptWorkspace
 from src.utils.file_io import read_json
@@ -73,6 +74,10 @@ def _projection() -> dict:
         # + 版本边纯计算（只读派生）；final 卡直读 final_artifact 元数据，
         # GUI 不重新拼事实（C-047 ①）
         "production": _production_chain(str(ws)),
+        # M5-04（C-051）：Correction 投影——pending proposals + 消费链；
+        # timeline 只读投影（target 下拉 + Preview 计算源，GUI 不重算）
+        "corrections": _corrections_projection(str(ws)),
+        "timeline": _timeline_projection(str(ws)),
     }
 
 
@@ -208,5 +213,154 @@ async def open_folder():
                                 status_code=400)
         os.startfile(str(d))
         return {"ok": True, "folder": str(d)}
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+# ── M5-04（C-051）：Timeline Correction Review ────────────────────────
+
+def _timeline_projection(workspace_dir: str) -> dict:
+    """Timeline 只读投影（GUI target 下拉 + Preview before 源；不重算）。"""
+    doc = ArtifactStore(workspace_dir).read("timeline")
+    if doc is None:
+        return {"exists": False, "version": 0, "tracks": []}
+    return {"exists": True, "version": doc["version"],
+            "tracks": doc["content"]["tracks"]}
+
+
+def _corrections_projection(workspace_dir: str) -> dict:
+    """Correction 投影：pending proposals（type=correction）+ 消费链。
+
+    GUI 只显示人类可读视图（类型/目标/delta/before/after）——patch_id
+    属技术视图（C-051 ⑥：Patch 不直接暴露给普通用户）。
+    """
+    from src.services.proposal import ProposalService
+    svc = ProposalService(workspace_dir)
+    pending = []
+    for p in svc.get_pending():
+        if p.get("type") != "correction":
+            continue
+        patch = p.get("payload", {}).get("patch", {})
+        pending.append({
+            "proposal_id": p["proposal_id"],
+            "patch_type": patch.get("patch_type"),
+            "target": patch.get("target"),
+            "delta_sec": patch.get("delta_sec"),
+            "before": patch.get("before"),
+            "after": patch.get("after"),
+        })
+    doc = ArtifactStore(workspace_dir).read("timeline")
+    applied = (doc.get("meta", {}) or {}).get("applied_patches", []) if doc else []
+    return {"pending": pending, "applied": applied}
+
+
+def _parse_correction_body(body: dict):
+    """构造 TimelinePatch（不落盘）——preview/propose 共用。
+
+    before 来自 timeline 当前窗口（事实），after 由 patch operation
+    计算（非 AI 生成）；C-051 ④：这里只构造，不写任何 Artifact。
+    """
+    from src.models.timeline_patch import (PatchProvenance, PatchTarget,
+                                           PatchWindow, TimelinePatch)
+    store = ArtifactStore(DEFAULT_WS_DIR)
+    doc = store.read("timeline")
+    if doc is None:
+        raise ValueError("缺失 timeline（先 script timeline 组装）")
+    ptype = body.get("patch_type", "")
+    target = body.get("target", {})
+    try:
+        delta = float(body.get("delta_sec", 0))
+    except (TypeError, ValueError):
+        raise ValueError(f"delta_sec 非法: {body.get('delta_sec')!r}")
+    track = next((t for t in doc["content"]["tracks"]
+                  if t["type"] == target.get("track")), None)
+    if track is None:
+        raise ValueError(f"timeline 无 {target.get('track')} 轨道")
+    item = next((i for i in track["items"] if i["ref"] == target.get("item_ref")),
+                None)
+    if item is None:
+        raise ValueError(f"未找到目标项: {target.get('item_ref')}")
+    if ptype == "subtitle_shift":
+        after = {"start": round(item["start"] + delta, 3),
+                 "end": round(item["end"] + delta, 3)}
+    elif ptype == "scene_duration_adjustment":
+        after = {"start": item["start"], "end": round(item["end"] + delta, 3)}
+    elif ptype == "audio_boundary_alignment":
+        after = {"start": round(item["start"] + delta, 3), "end": item["end"]}
+    else:
+        raise ValueError(f"未知 patch_type: {ptype}")
+    return TimelinePatch(
+        patch_type=ptype,
+        target=PatchTarget(track=target["track"], item_ref=target["item_ref"]),
+        delta_sec=delta,
+        before=PatchWindow(start=item["start"], end=item["end"]),
+        after=PatchWindow(**after),
+        created_from=PatchProvenance(source="correction_review",
+                                     timeline_version=doc["version"]))
+
+
+@router.post("/correction/preview")
+async def correction_preview(body: dict):
+    """M5-04 Preview：只计算 before/after，不落盘不改 Artifact（C-051 ④）。"""
+    try:
+        patch = _parse_correction_body(body)
+        return {"ok": True, "patch_type": patch.patch_type,
+                "target": patch.target.model_dump(),
+                "delta_sec": patch.delta_sec,
+                "before": patch.before.model_dump(),
+                "after": patch.after.model_dump(),
+                "base_version": patch.created_from.timeline_version}
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+
+
+@router.post("/correction/propose")
+async def correction_propose(body: dict):
+    """M5-04 propose：patch 落盘 + correction proposal（human intent，C-051 ②⑤）。"""
+    from src.ui.events import emit
+    try:
+        patch = _parse_correction_body(body)
+        result = await asyncio.to_thread(propose_correction, DEFAULT_WS_DIR, patch)
+        emit("CorrectionProposed", {"proposal_id": result["proposal_id"],
+                                    "patch_type": patch.patch_type,
+                                    "target": patch.target.item_ref})
+        return _projection()
+    except ValueError as e:
+        emit("ErrorOccurred", {"tool": "correction", "error": str(e)})
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        emit("ErrorOccurred", {"tool": "correction", "error": str(e)})
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+@router.post("/correction/confirm")
+async def correction_confirm(body: dict):
+    """M5-04 confirm：accept → apply（成功才 transition，decision_log C-035）。"""
+    from src.ui.events import emit
+    try:
+        proposal_id = str(body.get("proposal_id", ""))
+        result = await asyncio.to_thread(accept_correction, DEFAULT_WS_DIR, proposal_id)
+        emit("CorrectionApplied", {"proposal_id": proposal_id,
+                                   "timeline_version": result["timeline_version"]})
+        return _projection()
+    except ValueError as e:
+        emit("ErrorOccurred", {"tool": "correction", "error": str(e)})
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        emit("ErrorOccurred", {"tool": "correction", "error": str(e)})
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+@router.post("/correction/reject")
+async def correction_reject(body: dict):
+    """M5-04 reject：不产生变更（Proposal 状态 rejected，C-051 ⑤）。"""
+    from src.services.proposal import ProposalService, reject_proposal
+    try:
+        proposal_id = str(body.get("proposal_id", ""))
+        await asyncio.to_thread(reject_proposal, ProposalService(DEFAULT_WS_DIR),
+                                proposal_id)
+        return _projection()
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
     except Exception as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)

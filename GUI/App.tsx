@@ -5,7 +5,7 @@ import {
   Paper, Stack as MuiStack, TextField, Tooltip, Typography,
 } from '@mui/material'
 import {
-  AddPhotoAlternateRounded, ArrowDropDownRounded, AutoAwesomeRounded,
+  AddPhotoAlternateRounded, AddRounded, ArrowDropDownRounded, AutoAwesomeRounded,
   CheckCircleRounded, CheckRounded, ChevronRightRounded, CloseRounded,
   DeleteOutlineRounded, DescriptionRounded, EditNoteRounded, ErrorOutlineRounded, FolderOpenRounded,
   GraphicEqRounded, ImageRounded, InfoRounded, LayersRounded, MenuBookRounded, NotificationsNoneRounded,
@@ -45,6 +45,7 @@ const eventLabels: Record<string, string> = {
   MaterialRequested: '素材请求', ValidationCompleted: '校验完成',
   VersionCreated: '版本已创建', SessionResumed: '会话恢复', ErrorOccurred: '错误',
   CompositionStarted: '合成开始', CompositionCompleted: '合成完成',
+  CorrectionProposed: '修正提案已创建', CorrectionApplied: '修正已应用',
 }
 const decisionActionLabels: Record<string, string> = {
   accepted: '已接受', rejected: '已拒绝', applied: '已应用', skipped: '已跳过',
@@ -368,11 +369,31 @@ const PROD_STAGES: { key: 'audio' | 'timeline' | 'render' | 'final'; label: stri
 ]
 const plabel = (field: string, value: string | boolean) => SCRIPT_LABELS[field]?.[String(value)] ?? String(value)
 
+// M5-04（C-051）：Correction Review——人类可读类型映射（不暴露 patch_type 术语）
+const CORR_TYPES: { key: 'subtitle_shift' | 'scene_duration_adjustment' | 'audio_boundary_alignment'; label: string; desc: string }[] = [
+  { key: 'subtitle_shift', label: '字幕偏移', desc: '整句字幕平移（时长不变）' },
+  { key: 'scene_duration_adjustment', label: '场景时长调整', desc: '章内重分配（audio 锚点不动）' },
+  { key: 'audio_boundary_alignment', label: '边界对齐', desc: 'scene 起始对齐 boundary（end 不动）' },
+]
+const fmtTime = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}.${Math.round((s % 1) * 10)}`
+
 type ScriptPreset = { preset_id: string; preset_version: number; source: string; display: { name: string }; narrative_direction: Record<string, string | boolean>; visual_direction: Record<string, string>; rendering_defaults: Record<string, string> }
 type ProductionStage = {
   done: boolean; version: number; stale: boolean
   content?: { timeline_ref?: { artifact: string; version: number }; composition?: { method: string; transition: string }; output?: { artifact: string; format: string }; duration?: number; chapters?: { chapter_id: string; render_ref: string }[] } | null
   updated_at?: number | null
+}
+type CorrectionView = {
+  proposal_id: string
+  patch_type: 'subtitle_shift' | 'scene_duration_adjustment' | 'audio_boundary_alignment'
+  target: { track: string; item_ref: string }
+  delta_sec: number
+  before: { start: number; end: number }
+  after: { start: number; end: number }
+}
+type TimelineView = {
+  exists: boolean; version: number
+  tracks: { type: string; items: { ref: string; start: number; end: number; text?: string | null }[] }[]
 }
 type ScriptProj = {
   exists: boolean; workspace_dir: string
@@ -383,6 +404,8 @@ type ScriptProj = {
   review: { chapter_id: string; title: string; nodes: { id: string; hook: string; payoff: string; narration_text: string; visual_goal: string; shot_plan: string }[] }[]
   scene_plan: { chapters: { chapter_id: string; theme: string; steps: { step_id: string; title: string; type: string }[] }[] } | null
   production: { audio: ProductionStage; timeline: ProductionStage; render: ProductionStage; final: ProductionStage }
+  corrections: { pending: CorrectionView[]; applied: string[] }
+  timeline: TimelineView
 }
 
 function ScriptWorkspaceView() {
@@ -397,6 +420,12 @@ function ScriptWorkspaceView() {
   const [candidate, setCandidate] = useState<ScriptPreset | null>(null)
   const [handoffOpen, setHandoffOpen] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
+  // M5-04（C-051）：Correction Session = 前端 draft state（未确认不成为系统事实）
+  const [corrOpen, setCorrOpen] = useState(false)
+  const [corrType, setCorrType] = useState<CorrectionView['patch_type']>('subtitle_shift')
+  const [corrTarget, setCorrTarget] = useState('')
+  const [corrDelta, setCorrDelta] = useState(0)
+  const [corrPreview, setCorrPreview] = useState<{ before: { start: number; end: number }; after: { start: number; end: number }; base_version: number } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const load = useCallback(async () => {
@@ -476,6 +505,53 @@ function ScriptWorkspaceView() {
       const j = await r.json()
       if (!j.ok) setNotice(j.error ?? '打开文件夹失败')
     } catch { setNotice('后端不可达：打开文件夹失败') }
+  }
+
+  // ── M5-04（C-051）：Correction Review——GUI 只发意图，runtime 在服务端 ──
+  const corrTrackItems = (() => {
+    const t = proj?.timeline?.tracks?.find((tr) => tr.type === (corrType === 'subtitle_shift' ? 'subtitle' : 'scene'))
+    return t?.items ?? []
+  })()
+  const runCorrPreview = async () => {
+    if (!corrTarget) return
+    setBusy('corrPreview')
+    try {
+      const r = await fetch(`${BACKEND}/api/script/correction/preview`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ patch_type: corrType, target: { track: corrType === 'subtitle_shift' ? 'subtitle' : 'scene', item_ref: corrTarget }, delta_sec: corrDelta }),
+      })
+      const j = await r.json()
+      if (j.ok) setCorrPreview(j)
+      else setNotice(j.error ?? '预览失败')
+    } catch { setNotice('后端不可达：预览失败') }
+    setBusy(null)
+  }
+  const createCorrection = async () => {
+    if (!corrTarget || !corrPreview) return
+    setBusy('corrCreate')
+    try {
+      const r = await fetch(`${BACKEND}/api/script/correction/propose`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ patch_type: corrType, target: { track: corrType === 'subtitle_shift' ? 'subtitle' : 'scene', item_ref: corrTarget }, delta_sec: corrDelta }),
+      })
+      const j = await r.json()
+      if (j.exists) { setCorrOpen(false); setCorrPreview(null); setNotice('修正提案已创建——确认后应用为 Timeline vN+1') }
+      else setNotice(j.error ?? '创建修正提案失败')
+    } catch { setNotice('后端不可达：创建修正提案失败') }
+    setBusy(null); load()
+  }
+  const decideCorrection = async (proposalId: string, accept: boolean) => {
+    setBusy('corrDecide')
+    try {
+      const r = await fetch(`${BACKEND}/api/script/correction/${accept ? 'confirm' : 'reject'}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ proposal_id: proposalId }),
+      })
+      const j = await r.json()
+      if (!j.exists) setNotice(j.error ?? (accept ? '应用失败' : '拒绝失败'))
+      else setNotice(accept ? '修正已应用——Timeline vN+1，render/final 失效' : '修正已拒绝')
+    } catch { setNotice('后端不可达') }
+    setBusy(null); load()
   }
 
   // Intent Diff：当前预设 vs 候选预设（字段差投影，非第二事实源）
@@ -643,6 +719,43 @@ function ScriptWorkspaceView() {
           </Paper>
         })()}
       </Paper>
+
+      {/* ⑦ 时间事实修正 · Correction Review（M5-04，C-051：Patch 人工生成入口，非编辑器） */}
+      <Paper variant="outlined" sx={{ mt: 2, p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.2 }}>
+          <Box>
+            <Typography sx={{ fontWeight: 800 }}>时间事实修正 · Correction Review</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>Timeline Patch 的人工生成入口（非编辑器）——未确认内容不成为系统事实；修正后 render/final 单跳失效（C-036）。</Typography>
+          </Box>
+          <Button size="small" variant="outlined" startIcon={<AddRounded />} onClick={() => { setCorrType('subtitle_shift'); setCorrTarget(''); setCorrDelta(0); setCorrPreview(null); setCorrOpen(true) }} disabled={busy !== null || !proj.production.timeline.done} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>+ New Correction</Button>
+        </Stack>
+        {proj.corrections.pending.length === 0 && proj.corrections.applied.length === 0
+          ? <Typography variant="body2" color="text.secondary">无修正记录——timeline 生成后可创建（字幕偏移 / 场景时长调整 / 边界对齐）。</Typography>
+          : <Stack spacing={1}>
+              {proj.corrections.pending.map((c) => {
+                const t = CORR_TYPES.find((x) => x.key === c.patch_type)
+                return <Paper key={c.proposal_id} variant="outlined" sx={{ p: 1.6, borderRadius: 2.5, borderColor: '#e5e8f0', bgcolor: '#fbfcff' }}>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={1}>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                        <Chip size="small" label={t?.label ?? c.patch_type} sx={{ bgcolor: '#eef0ff', color: '#5264c8', fontWeight: 700, fontSize: 10.5 }} />
+                        <Chip size="small" label="待确认" sx={{ bgcolor: '#fff7e8', color: '#b56b11', fontWeight: 700, fontSize: 10.5 }} />
+                      </Stack>
+                      <Typography variant="body2" sx={{ mt: .5, fontWeight: 700, fontSize: 13 }}>{c.target.item_ref}</Typography>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .2 }}>
+                        Current: {fmtTime(c.before.start)} - {fmtTime(c.before.end)}　→　Change: {c.delta_sec > 0 ? '+' : ''}{c.delta_sec}s　→　Preview: {fmtTime(c.after.start)} - {fmtTime(c.after.end)}
+                      </Typography>
+                    </Box>
+                    <Stack direction="row" spacing={1} flexShrink={0}>
+                      <Button size="small" variant="contained" startIcon={busy === 'corrDecide' ? <CircularProgress size={13} color="inherit" /> : <CheckRounded />} onClick={() => decideCorrection(c.proposal_id, true)} disabled={busy !== null} sx={{ bgcolor: '#16845b' }}>Confirm</Button>
+                      <Button size="small" variant="outlined" color="error" onClick={() => decideCorrection(c.proposal_id, false)} disabled={busy !== null} sx={{ borderColor: '#f2d8d8', color: '#c05656' }}>Reject</Button>
+                    </Stack>
+                  </Stack>
+                </Paper>
+              })}
+              {proj.corrections.applied.length > 0 && <Typography variant="caption" color="text.secondary">已应用 {proj.corrections.applied.length} 个补丁（timeline 消费链）——回滚 = 反向 patch（CLI）。</Typography>}
+            </Stack>}
+      </Paper>
     </>}
 
     {/* 创建对话框 */}
@@ -712,6 +825,51 @@ function ScriptWorkspaceView() {
           : <Alert icon={<InfoRounded fontSize="small" />} severity="info" sx={{ borderRadius: 2.5 }}>mock 产物不可预览——真实 mp4 由 ffmpeg provider 生成（CLI：script render-execute --provider ffmpeg && script compose --provider ffmpeg_concat）。</Alert>}
       </DialogContent>
       <DialogActions><Button onClick={() => setPreviewOpen(false)}>关闭</Button></DialogActions>
+    </Dialog>
+
+    {/* Correction 创建对话框（M5-04：Correction Session = 前端 draft，未确认不落盘） */}
+    <Dialog open={corrOpen} onClose={() => setCorrOpen(false)} fullWidth maxWidth="sm">
+      <DialogTitle>新建时间事实修正<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>Timeline Patch 人工生成入口 · 非编辑器</Box></DialogTitle>
+      <DialogContent>
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>输入修改意图（human intent）——Suggested 不存在于 v0.1；Before 读 timeline 事实，After 由操作计算，不修改任何 Artifact。</Typography>
+        <Stack spacing={1.5}>
+          <Stack direction="row" spacing={1} alignItems="center">
+            <Typography variant="caption" sx={{ width: 64, fontWeight: 700, color: '#8a91a0', flexShrink: 0 }}>类型</Typography>
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+              {CORR_TYPES.map((t) => <Chip key={t.key} label={t.label} onClick={() => { setCorrType(t.key); setCorrTarget(''); setCorrPreview(null) }} color={corrType === t.key ? 'primary' : 'default'} sx={{ fontWeight: 700 }} />)}
+            </Stack>
+          </Stack>
+          <Stack direction="row" spacing={1} alignItems="flex-start">
+            <Typography variant="caption" sx={{ width: 64, fontWeight: 700, color: '#8a91a0', flexShrink: 0, mt: 1 }}>目标</Typography>
+            <Box sx={{ flex: 1 }}>
+              {/* 原生 select（MUI v9 无 native Select——目标选择是表单语义，非自定义组件） */}
+              <select
+                value={corrTarget}
+                onChange={(e) => { setCorrTarget(e.target.value); setCorrPreview(null) }}
+                style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #dfe2f2', background: '#fff', fontSize: 13, fontFamily: 'inherit', color: '#374151', outline: 'none' }}
+              >
+                <option value="">选择…</option>
+                {corrTrackItems.map((it) => <option key={it.ref} value={it.ref}>{it.ref}{it.text ? ` · ${it.text.slice(0, 14)}` : ''}</option>)}
+              </select>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .4 }}>{corrType === 'subtitle_shift' ? '选择要平移的字幕句' : '选择要调整的场景'}</Typography>
+            </Box>
+          </Stack>
+          <Stack direction="row" spacing={1} alignItems="center">
+            <Typography variant="caption" sx={{ width: 64, fontWeight: 700, color: '#8a91a0', flexShrink: 0 }}>Delta</Typography>
+            <TextField size="small" type="number" step="0.1" value={corrDelta} onChange={(e) => { setCorrDelta(parseFloat(e.target.value) || 0); setCorrPreview(null) }} sx={{ width: 140 }} />
+            <Typography variant="caption" color="text.secondary">秒（负值 = 提前/缩短）</Typography>
+          </Stack>
+          {corrPreview && <Alert icon={<InfoRounded fontSize="small" />} severity="info" sx={{ borderRadius: 2.5 }}>
+            <Typography variant="body2" sx={{ fontWeight: 700 }}>Before: {fmtTime(corrPreview.before.start)} - {fmtTime(corrPreview.before.end)}　→　After: {fmtTime(corrPreview.after.start)} - {fmtTime(corrPreview.after.end)}</Typography>
+            <Typography variant="caption">base timeline v{corrPreview.base_version} · {CORR_TYPES.find((x) => x.key === corrType)?.desc}</Typography>
+          </Alert>}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={() => setCorrOpen(false)} disabled={busy !== null}>取消</Button>
+        <Button variant="outlined" startIcon={busy === 'corrPreview' ? <CircularProgress size={13} /> : <VisibilityRounded />} onClick={runCorrPreview} disabled={busy !== null || !corrTarget} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>Preview</Button>
+        <Button variant="contained" startIcon={busy === 'corrCreate' ? <CircularProgress size={14} color="inherit" /> : <CheckRounded />} onClick={createCorrection} disabled={busy !== null || !corrTarget || !corrPreview} sx={{ bgcolor: '#626ed1' }}>Create Correction</Button>
+      </DialogActions>
     </Dialog>
   </Box>
 }

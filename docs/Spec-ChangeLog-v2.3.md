@@ -29,7 +29,8 @@
 | A-019 | M4-06B Final Artifact GUI Projection（GUI 不创造事实，只投影 final_artifact 元数据） | 规则修订 | UI（script_api / server / App.tsx）/ script_pipeline | ✅ 已冻结（M4-06B PASS 2026-08-05；实现完成） |
 | A-020 | M5-01 Timeline Fact Correction Contract（Timeline Artifact 受控事实修正：Correction Proposal → Human Confirm → Timeline Patch → vN+1；非编辑器） | 边界冻结（M5） | 模块管线（timeline_assembly / correction / script_pipeline）/ UI（Correction Review） | ✅ 已冻结（M5-01 冻结 2026-08-05；契约冻结，实现未开始） |
 | A-021 | M5-02 TimelinePatch Model（三类 Correction Patch：schema / validator / serialization / inverse；provenance + scope 字段冻结） | 边界冻结（M5） | 模块管线（timeline_patch）/ script_pipeline | ✅ 已登记（M5-02 冻结 2026-08-05；实现完成） |
-| A-022 | M5-03 Timeline Correction Runtime（已确认 Patch 的确定性执行器：base version check → apply → vN+1 → stale 单跳；消费状态防重复） | 边界冻结（M5） | 模块管线（correction / timeline_assembly / script_pipeline） | ✅ 已登记（M5-03 冻结 2026-08-05；实现中） |
+| A-022 | M5-03 Timeline Correction Runtime（已确认 Patch 的确定性执行器：base version check → apply → vN+1 → stale 单跳；消费状态防重复） | 边界冻结（M5） | 模块管线（correction / timeline_assembly / script_pipeline） | ✅ 已登记（M5-03 冻结 2026-08-05；实现完成） |
+| A-023 | M5-04 Timeline Correction Review Contract（Timeline Patch 的人工生成入口，非 Timeline 编辑器；Preview 只计算不落盘；无 Suggested/自动检测） | 边界冻结（M5） | UI（script_api / server / App.tsx）/ modules/correction | ✅ 已登记（M5-04 冻结 2026-08-05；实现中） |
 
 ## 二、审计发现（三文档一致性审计，2026-08-03）
 
@@ -1257,6 +1258,63 @@ GUI: Correction Review（非 Timeline UI / Timeline Editor）——显示
 类型: 边界冻结（M5） | 涉及: 模块管线（correction / timeline_assembly /
       script_pipeline）/ ArtifactStore（meta 扩展）| 状态: ✅ 已冻结
       （用户裁决 2026-08-05）
+```
+
+**C-051 M5-04 Timeline Correction Review（用户裁决 2026-08-05）**
+
+```
+动机: Patch Runtime（M5-03）已是确定性执行器——缺"人类可用入口"。
+      定位：Correction Review 是 Timeline Patch 的人工生成入口，
+      不是 Timeline 的编辑入口。三层职责分离：事实层（Artifact）
+      → Correction Intent（用户意图）→ Correction Proposal →
+      TimelinePatch → Timeline vN+1。禁止"AI 检测 → AI 建议 →
+      自动 Patch"路径（引入新智能决策层 + 重开 M4 治理问题）。
+核心边界（七条冻结条款）:
+  1. Correction Review 是 Patch 创建入口，不是 Timeline 编辑器
+  2. Correction 输入来源 = human intent（用户主动发起，无自动检测）
+  3. Suggested correction 不存在于 v0.1——suggested_start/suggested_end
+     隐含"系统知道正确答案"；替代 proposed_change{operation, delta}
+     = 用户提出修改意图（语义区别：Suggested=系统建议正确值 vs
+     Proposed=用户提出修改意图）
+  4. Preview 只计算 before/after，不修改任何 Artifact（before 读
+     timeline 当前窗口，after 由 patch operation 计算——非 AI 生成；
+     未确认内容不能成为系统事实）
+  5. Proposal → Human Confirm → Patch Apply 治理链保持
+     （propose_correction → accept_correction，decision_log C-035）
+  6. Patch 不直接暴露给普通用户——GUI 只投影人类可读视图（类型/
+     目标/before/after），patch_id 只出现在技术视图（CLI/日志）；
+     C-047 投影原则延续
+  7. 不包含自动检测、自动修正能力
+流程: User Intent → Correction Form → Timeline Window Preview →
+      Correction Proposal → Human Confirm → TimelinePatch Apply
+UI:  Correction Review（非 Issue List——M5 不负责发现问题）：
+      + New Correction（类型选择 → 目标选择 → delta 输入 →
+      Before/After 预览）→ Pending 列表（[Confirm]/[Reject]）。
+      Correction Session = UI runtime draft（未确认只有前端 state，
+      不产生 Proposal/Patch/版本——非新 Artifact）
+类型映射（不暴露 patch_type 术语）:
+      subtitle_shift → 字幕偏移（Offset 输入）
+      scene_duration_adjustment → 场景时长调整（Duration delta）
+      audio_boundary_alignment → 边界对齐（Boundary align）
+不做（八禁）: Timeline Canvas / Drag handle / Waveform editing /
+      Subtitle typing / Scene reorder / Multi-track view /
+      Auto correction / AI suggestion——尤其"拖动字幕位置"会立即
+      变成 Timeline Editor
+范围: script_api correction 端点（preview/propose/confirm/reject +
+      timeline 只读投影）+ 事件（CorrectionProposed /
+      CorrectionApplied）+ GUI Correction Review 区（剧本工作台）
+      + 测试
+验收:
+  A. preview 只计算不落盘——preview 后 timeline 版本不变、无 patch
+     文件、无 proposal（未确认内容不能成为系统事实）
+  B. propose → patch 落盘 + correction proposal（human）；confirm →
+     timeline vN+1 + render/final stale + decision_log；reject →
+     proposal rejected，timeline 不变
+  C. API 请求/投影无 suggested_start/suggested_end（proposed_change
+     语义）；GUI 无 patch_id 展示
+  D. 三类型 UI 映射可用（字幕偏移/场景时长调整/边界对齐）
+类型: 边界冻结（M5） | 涉及: UI（script_api / server / App.tsx）/
+      modules/correction | 状态: ✅ 已冻结（用户裁决 2026-08-05）
 ```
 
 ## 三、销账规则
