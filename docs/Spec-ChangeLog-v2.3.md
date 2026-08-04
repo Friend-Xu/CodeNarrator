@@ -28,6 +28,7 @@
 | A-018 | M4-06A Final Composition Contract（Chapter Render Artifact → Final Composition → Final Media Artifact） | 规则修订 | 模块管线（final_composition / final_manifest / render_execution / script_pipeline） | ✅ 已冻结（M4-06A PASS 2026-08-05 → M4 Freeze Candidate；实现完成） |
 | A-019 | M4-06B Final Artifact GUI Projection（GUI 不创造事实，只投影 final_artifact 元数据） | 规则修订 | UI（script_api / server / App.tsx）/ script_pipeline | ✅ 已冻结（M4-06B PASS 2026-08-05；实现完成） |
 | A-020 | M5-01 Timeline Fact Correction Contract（Timeline Artifact 受控事实修正：Correction Proposal → Human Confirm → Timeline Patch → vN+1；非编辑器） | 边界冻结（M5） | 模块管线（timeline_assembly / correction / script_pipeline）/ UI（Correction Review） | ✅ 已冻结（M5-01 冻结 2026-08-05；契约冻结，实现未开始） |
+| A-021 | M5-02 TimelinePatch Model（三类 Correction Patch：schema / validator / serialization / inverse；provenance + scope 字段冻结） | 边界冻结（M5） | 模块管线（timeline_patch）/ script_pipeline | ✅ 已登记（M5-02 冻结 2026-08-05；实现完成） |
 
 ## 二、审计发现（三文档一致性审计，2026-08-03）
 
@@ -1133,6 +1134,57 @@ GUI: Correction Review（非 Timeline UI / Timeline Editor）——显示
      版本不变
 类型: 边界冻结（M5） | 涉及: 模块管线（timeline_assembly / correction /
       script_pipeline）/ UI（Correction Review）| 状态: ✅ 已冻结（用户裁决 2026-08-05）
+```
+
+**C-049 M5-02 TimelinePatch Model（用户裁决 2026-08-05）**
+
+```
+动机: M5-01（C-048）契约落地为数据模型。GUI（M5-04）输入必须来自
+      稳定事实（Correction Proposal + Timeline Diff + Patch Preview）
+      ——Patch Model 不冻结，GUI 会反过来定义数据结构（UI 驱动架构）。
+      顺序：M5-02 Patch Model → M5-03 Correction Runtime →
+      M5-04 Correction Review GUI，不先做 GUI。
+核心边界:
+  ① TimelinePatch v0.1（src/models/timeline_patch.py，extra="forbid"）
+     ——结构性保证：patch 不可能携带修改 script/scene/audio 的字段
+     （Audio immutable 由 PatchTarget.track 排除 "audio" 实现）。
+     patch_id 由存储分配（timeline/patches/patch_<seq>.json，目录
+     模式对齐 audio/boundaries）；timeline 保持普通 ArtifactStore
+     artifact（根指针 + versions/ 平铺，不特殊化——Timeline 不是
+     特殊对象）。
+  ② 三类 patch_type（R-T01~T03）：
+     - subtitle_shift：只允许 subtitle 轨道；纯平移——start/end 同移
+       delta，长度不变（否则拒绝）；长度变更 → 未来
+       subtitle_boundary_adjustment（v0.1 不做）。
+     - scene_duration_adjustment：只允许 scene 轨道；start 不变、
+       end += delta（TimelineItem 无 duration 字段——[start,end) 承载，
+       end = start + duration 表达）；delta ≠ 0。
+     - audio_boundary_alignment：只允许 scene 轨道（禁 audio 轨道）；
+       对齐平移（start/end 同移 delta，长度不变）。
+  ③ 两个冻结字段（C-048 ⑤ 补强）：
+     - scope: Literal["chapter"]——禁 global（防未来破坏音频锚点；
+       R-T02 MUST NOT modify audio duration 的 schema 防线）。
+     - created_from{source: Literal["correction_review"],
+       timeline_version}——provenance：半年后可追溯"为何存在"；
+       timeline_version 兼作版本锚点（patch 基于哪个 timeline vN，
+       M5-03 单跳校验基础）。
+     decision_origin: Literal["human"]（C-048 ③，v0.1 仅人工）。
+  ④ inverse patch：before/after 互换 + delta 取反；回滚 = 反向
+     patch（C-048 ⑤）；inverse(inverse(p)) == p。
+  ⑤ 校验：类型/轨道匹配；delta 与 after 一致性（可验证，非冗余）；
+     before/after 窗口合法（end >= start）；extra="forbid" 拒未知字段。
+范围: 模型 + 落盘（save/load/list）+ inverse + 契约测试
+不做: apply 到 timeline（M5-03 Correction Runtime）/ Proposal 接线
+      （M5-03）/ GUI（M5-04）/ render 触碰 / patch_type 扩展
+验收（M5-02 契约测试）:
+  A. subtitle_shift 只平移（start/end 同 delta），长度变更被拒
+  B. scene_duration_adjustment 载荷 start 不变 / end += delta；
+     无 duration 字段（[start,end) 承载）
+  C. patch 落盘含 before/after + decision_origin；回滚 = 反向 patch
+  D. scope 冻结 chapter（global 被拒）；created_from 含 source +
+     timeline_version（版本锚点）
+类型: 边界冻结（M5） | 涉及: 模块管线（timeline_patch）/ script_pipeline
+      | 状态: ✅ 已冻结（用户裁决 2026-08-05）
 ```
 
 ## 三、销账规则
