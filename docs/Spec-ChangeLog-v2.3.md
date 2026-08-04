@@ -32,6 +32,7 @@
 | A-022 | M5-03 Timeline Correction Runtime（已确认 Patch 的确定性执行器：base version check → apply → vN+1 → stale 单跳；消费状态防重复） | 边界冻结（M5） | 模块管线（correction / timeline_assembly / script_pipeline） | ✅ 已登记（M5-03 冻结 2026-08-05；实现完成） |
 | A-023 | M5-04 Timeline Correction Review Contract（Timeline Patch 的人工生成入口，非 Timeline 编辑器；Preview 只计算不落盘；无 Suggested/自动检测） | 边界冻结（M5） | UI（script_api / server / App.tsx）/ modules/correction | ✅ 已登记（M5-04 冻结 2026-08-05；实现完成） |
 | A-024 | M5 Timeline Fact Correction Freeze Review（F1~F6 核销：Timeline 未特殊化 / Patch 唯一路径 / Governance 未绕过 / Immutable Boundary / Correction≠Editing / Intelligence 边界） | 边界冻结（M5） | docs/M5-Freeze-Review.md | ✅ 已冻结（M5 Freeze Review 通过 2026-08-05；M5 FROZEN） |
+| A-025 | M6-00 Quality Intelligence Observation Contract（生产链质量事实观察层：Signal ≠ Score / Signal ≠ Decision / Report ≠ Correction / Analyzer 不改 Artifact / Signal 绑定事实来源 / 修复归 M5；不产生内容决策、不修改 Artifact、不替代 Human Correction） | 边界冻结（M6） | 模块管线（quality_signal / quality_report）/ UI（Quality Report Projection） | ✅ 已冻结（M6-00 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
 
 ## 二、审计发现（三文档一致性审计，2026-08-03）
 
@@ -1316,6 +1317,78 @@ UI:  Correction Review（非 Issue List——M5 不负责发现问题）：
   D. 三类型 UI 映射可用（字幕偏移/场景时长调整/边界对齐）
 类型: 边界冻结（M5） | 涉及: UI（script_api / server / App.tsx）/
       modules/correction | 状态: ✅ 已冻结（用户裁决 2026-08-05）
+```
+
+**C-052 M6-00 Quality Signal Boundary（用户裁决 2026-08-05）**
+
+```
+动机: M5 FROZEN 后人工修正通路（Human Correction）已闭合——缺
+      "观察层"。M6 最大风险不是实现难度，而是语义滑坡：
+      Quality Signal → Quality Score → AI Recommendation → Auto Fix
+      会破坏 M1~M5 建立的治理模型。故 M6-00 不从"智能"开始定义，
+      先冻结 Quality Intelligence 的观察边界。目标：建立生产链
+      质量事实观察层——不产生内容决策、不修改 Artifact、不替代
+      Human Correction。
+核心边界（六条冻结）:
+  1. Signal ≠ Score——Signal 是事实异常描述，不是质量评价
+  2. Signal ≠ Decision——观察不产生内容决策（C-037 四句 invariant
+     延续：Observation does not mutate / Analysis does not decide）
+  3. Report ≠ Correction——Quality Report 是观察输出，修复权仍属 M5
+  4. Analyzer 不修改 Artifact——M6 不拥有修改权
+  5. 所有 Signal 必须绑定事实来源（可追溯，版本锚点）
+  6. 修复继续归属 M5 Correction Governance（Human Confirm 链保持）
+Signal 形态（事实异常，非评价）:
+  允许:
+    {
+      "signal_type": "subtitle_boundary_gap",
+      "severity": "warning",
+      "target": "timeline/chapter_01/node_003",
+      "evidence": {"audio_start": 10.8, "subtitle_start": 10.0,
+                   "offset": 0.8}
+    }
+  禁止: {"quality_score": 82}
+  禁止字段: score / ranking / confidence / grade / recommendation_score
+  原因: 这些字段迫使系统回答"什么是好？"；M6 的职责只是
+       "发生了什么异常？"——C-033 非质量评分原则延续
+       （权重争议 / 排名 / 黑盒评价）。
+生命周期（Signal 不是任务）:
+  generated → reviewed → dismissed
+  不要 "fixed"——修复属于 M5（Correction Governance）；Signal 不
+  携带修复意图，不自动生成 Patch：
+    错误: subtitle_boundary_gap → auto subtitle_shift patch
+    正确: subtitle_boundary_gap → Quality Report → Human Review
+          → Correction Proposal
+可追溯性（每个 Signal 绑定事实来源）:
+  {
+    "source_artifact": {"type": "timeline", "version": 2},
+    "generated_from": ["audio_manifest_v3", "timeline_v2"]
+  }
+  timeline v2 → signal S001；timeline v3 后旧 signal 仍知道自己
+  基于哪个事实产生（C-036 版本锚点延续）。
+Quality Report 是 Projection:
+  Artifact Graph → Quality Analyzer → Quality Report → GUI Projection
+  GUI 不保存质量事实（C-047 投影原则延续：GUI 不创造事实）。
+M6-01 第一批 Signal 范围（只做确定性规则，无 LLM）:
+  S-A01 音频长度异常  audio duration < narration expected window
+                      来源: audio_manifest + script
+  S-S01 Boundary Gap  abs(subtitle.start - boundary.start) > threshold
+                      来源: timeline + boundaries
+  S-C01 Scene Empty   scene duration < minimum threshold
+                      来源: timeline scene track
+  S-R01 Render Failure render artifact missing / checkpoint failed
+                      来源: runtime checkpoint
+  S-G01 Stale         timeline changed but final not regenerated
+                      来源: ArtifactStore graph
+不做（Non-goals）: 自动修复 / 自动生成 Patch / AI 评分 / 内容质量
+      判断 / 用户满意度预测 / 视频审美评价 / 自动重剪
+路线（Suggestion 推后更安全）:
+  M6-00 Quality Intelligence Contract → M6-01 Quality Signal Engine
+  （确定性规则 → 事实异常）→ M6-02 Quality Report Projection
+  （人工查看）→ M6-03 Correction Suggestion（仍需 Human Confirm）
+  → M7 Automation
+类型: 边界冻结（M6） | 涉及: 模块管线（quality_signal /
+      quality_report）/ UI（Quality Report Projection）| 状态:
+      ✅ 已冻结（用户裁决 2026-08-05；契约冻结，实现未开始）
 ```
 
 ## 三、销账规则
