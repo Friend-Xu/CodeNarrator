@@ -33,7 +33,8 @@
 | A-023 | M5-04 Timeline Correction Review Contract（Timeline Patch 的人工生成入口，非 Timeline 编辑器；Preview 只计算不落盘；无 Suggested/自动检测） | 边界冻结（M5） | UI（script_api / server / App.tsx）/ modules/correction | ✅ 已登记（M5-04 冻结 2026-08-05；实现完成） |
 | A-024 | M5 Timeline Fact Correction Freeze Review（F1~F6 核销：Timeline 未特殊化 / Patch 唯一路径 / Governance 未绕过 / Immutable Boundary / Correction≠Editing / Intelligence 边界） | 边界冻结（M5） | docs/M5-Freeze-Review.md | ✅ 已冻结（M5 Freeze Review 通过 2026-08-05；M5 FROZEN） |
 | A-025 | M6-00 Quality Intelligence Observation Contract（生产链质量事实观察层：Signal ≠ Score / Signal ≠ Decision / Report ≠ Correction / Analyzer 不改 Artifact / Signal 绑定事实来源 / 修复归 M5；不产生内容决策、不修改 Artifact、不替代 Human Correction） | 边界冻结（M6） | 模块管线（quality_signal / quality_report）/ UI（Quality Report Projection） | ✅ 已冻结（M6-00 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
-| A-026 | M6-01 Quality Signal Collection Contract（确定性事实传感器层：Provider 唯一生产入口 / 输入=Artifact Graph+Version Snapshot / Collector 只聚合不判断 / Signal 是 Artifact 不污染生产事实） | 边界冻结（M6） | 模块管线（quality_signal） | ✅ 已冻结（M6-01 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
+| A-026 | M6-01 Quality Signal Collection Contract（确定性事实传感器层：Provider 唯一生产入口 / 输入=Artifact Graph+Version Snapshot / Collector 只聚合不判断 / Signal 是 Artifact 不污染生产事实） | 边界冻结（M6） | 模块管线（quality_signal） | ✅ 已冻结（M6-01 Frozen Contract 2026-08-05；实现完成 98ba6c4，707 tests） |
+| A-027 | M6-02 Quality Report Projection Contract（Report = Signal 人类可读投影：不产生新质量事实 / 不改变 Signal 生命周期 / Report 是 snapshot 非动态查询 / Summary 是统计非评分） | 边界冻结（M6） | 模块管线（quality_signal）/ UI（Quality Dashboard） | ✅ 已冻结（M6-02 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
 
 ## 二、审计发现（三文档一致性审计，2026-08-03）
 
@@ -1472,6 +1473,70 @@ M6-01 第一批 Signal 范围（只做确定性规则，无 LLM）:
      检出对应 signal；S-G01 = ArtifactStore stale 投影
 类型: 边界冻结（M6） | 涉及: 模块管线（quality_signal）| 状态:
       ✅ 已冻结（用户裁决 2026-08-05；契约冻结，实现未开始）
+```
+
+**C-054 M6-02 Quality Report Projection Boundary（用户裁决 2026-08-05）**
+
+```
+动机: M6-01（C-053）已验证 M6 方向成立——质量层是 Artifact Graph 上
+      的事实观察层，不是评分系统。M6-02 冻结前先钉死一个边界：
+      Report 是视图，不是新的事实层。禁止演变路径：
+      Signal → Report → 用户修改 → Report 状态变化（会演变成
+      Jira/任务管理系统）。
+定位: Quality Report = Quality Signal 的人类可读投影——不产生新质量
+      事实，不改变 Signal 生命周期。
+核心规则（六条冻结条款）:
+  1. Report 不拥有事实——只能引用
+     {"signal_ref": "quality/signals/signal_001.json",
+      "signal_version": "0.1"}
+     禁止 {"issue": "字幕错误", "score": 80, "priority": "high"}
+     （issue = Signal 的解释、priority = 管理决策、score = 评价
+     体系，全部超出 M6 边界）
+  2. Report Schema v0.1（extra="forbid"）:
+     {
+       "report_version": "0.1",
+       "source_snapshot": {"signals": [{"ref": "signal_001",
+                                        "version": 1}]},
+       "summary": {"total": 5, "error": 2, "warning": 3},
+       "groups": [{"signal_type": "subtitle_boundary_gap",
+                   "signals": ["signal_001"]}]
+     }
+     summary 是统计不是评分——允许 error_count / warning_count；
+     禁止 quality_score=85 / health=good
+  3. Report 生命周期: generated → reviewed → dismissed——是 Report
+     展示状态，不是 Signal 修复状态；Signal / Report / Correction
+     三者分离（Signal=事实、Report=展示、Correction=修改）；
+     v0.1 只 generated（reviewed/dismissed 转变端点属未来扩展，
+     不进 v0.1）
+  4. GUI 边界: Quality Dashboard——可查看 / 定位 Artifact（Open
+     Context）/ 跳转 Correction Review；禁修复按钮 / 自动生成
+     Patch / 一键优化（跨入 M6-03）
+  5. Signal → Report 更新策略: Report 是 snapshot 不是动态查询
+     （动态查询 → 旧 Report 随 Signal 变化 → 审计困难）；
+     collect signal v1 → report v1；timeline changed → collect
+     signal v2 → report v2；两个 Report 都存在（旧 Report 不变化）
+  6. 与 M5 Correction 连接:
+     允许 Quality Report → Open Context → Correction Review →
+       Patch Proposal（中间必须经过人工判断）
+     禁止 Quality Report → Create Patch
+     保持 Observation → Human Decision → Correction
+验收（实现期）:
+  A. Projection invariant: 生成 Report 前后 signal hash 不变 +
+     artifact hash 不变
+  B. Snapshot invariant: signal v1 → report v1；signal v2 →
+     report v2；旧 Report 不变化
+  C. No score invariant: schema 拒绝 quality_score=90
+  D. Correction boundary: Report 页面 Open Correction 只能打开
+     M5 Review，不能创建 Patch
+范围: src/modules/quality_signal/（quality_report schema + report
+      生成器）+ script_api quality 端点（投影 + collect 动作薄壳）
+      + GUI Quality Dashboard + 测试
+路线注记: M6-03 改名 Quality Assisted Correction Proposal（原
+      Correction Suggestion）——AI 可提出候选，但最终仍属 Proposal
+      层，不拥有 Engine 名义的"决定权"
+类型: 边界冻结（M6） | 涉及: 模块管线（quality_signal）/ UI
+      （Quality Dashboard）| 状态: ✅ 已冻结（用户裁决 2026-08-05；
+      契约冻结，实现未开始）
 ```
 
 ## 三、销账规则
