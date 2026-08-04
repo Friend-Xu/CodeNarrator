@@ -46,6 +46,7 @@ const eventLabels: Record<string, string> = {
   VersionCreated: '版本已创建', SessionResumed: '会话恢复', ErrorOccurred: '错误',
   CompositionStarted: '合成开始', CompositionCompleted: '合成完成',
   CorrectionProposed: '修正提案已创建', CorrectionApplied: '修正已应用',
+  QualityCollected: '质量信号已采集',
 }
 const decisionActionLabels: Record<string, string> = {
   accepted: '已接受', rejected: '已拒绝', applied: '已应用', skipped: '已跳过',
@@ -158,6 +159,7 @@ const eventIcon: Record<string, ReactNode> = {
   ErrorOccurred: <ErrorOutlineRounded />,
   CompositionStarted: <VideoCameraBackRounded />,
   CompositionCompleted: <CheckCircleRounded />,
+  QualityCollected: <WarningAmberRounded />,
 }
 const impactLabels: Record<string, string> = {
   scene: '画面', audio: '配音', subtitle: '字幕', timeline: '时间线', preview: '预览',
@@ -395,6 +397,23 @@ type TimelineView = {
   exists: boolean; version: number
   tracks: { type: string; items: { ref: string; start: number; end: number; text?: string | null }[] }[]
 }
+// M6-02（C-054）：Quality Dashboard——Report 是视图不拥有事实（只读投影）
+type QualitySignalView = {
+  signal_id: string
+  signal_type: string
+  severity: 'warning' | 'error'
+  target: { artifact_type: string; ref: string }
+  source_artifact: { type: string; version: number }
+  generated_from: { type: string; version: number }[]
+  evidence: Record<string, unknown>
+}
+type QualityReportView = {
+  report_id: string
+  report_version: string
+  source_snapshot: { signals: { ref: string; version: number }[] }
+  summary: { total: number; error: number; warning: number }
+  groups: { signal_type: string; signals: string[] }[]
+}
 type ScriptProj = {
   exists: boolean; workspace_dir: string
   preset: ScriptPreset | null
@@ -406,6 +425,7 @@ type ScriptProj = {
   production: { audio: ProductionStage; timeline: ProductionStage; render: ProductionStage; final: ProductionStage }
   corrections: { pending: CorrectionView[]; applied: string[] }
   timeline: TimelineView
+  quality: { exists: boolean; report: QualityReportView | null; signals: QualitySignalView[] }
 }
 
 function ScriptWorkspaceView() {
@@ -426,6 +446,8 @@ function ScriptWorkspaceView() {
   const [corrTarget, setCorrTarget] = useState('')
   const [corrDelta, setCorrDelta] = useState(0)
   const [corrPreview, setCorrPreview] = useState<{ before: { start: number; end: number }; after: { start: number; end: number }; base_version: number } | null>(null)
+  // M6-02（C-054）：Quality Dashboard——Open Context 只查看 signal 证据（不产生事实）
+  const [qcContext, setQcContext] = useState<QualitySignalView | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const load = useCallback(async () => {
@@ -551,6 +573,16 @@ function ScriptWorkspaceView() {
       if (!j.exists) setNotice(j.error ?? (accept ? '应用失败' : '拒绝失败'))
       else setNotice(accept ? '修正已应用——Timeline vN+1，render/final 失效' : '修正已拒绝')
     } catch { setNotice('后端不可达') }
+    setBusy(null); load()
+  }
+  // M6-02（C-054）：质量采集 = collect + report（动作薄壳；观察层不改 Artifact）
+  const collectQuality = async () => {
+    setBusy('quality')
+    try {
+      const r = await fetch(`${BACKEND}/api/script/quality/collect`, { method: 'POST' })
+      const j = await r.json()
+      if (!j.quality?.exists) setNotice(j.error ?? '质量采集失败')
+    } catch { setNotice('后端不可达：质量采集失败') }
     setBusy(null); load()
   }
 
@@ -756,6 +788,51 @@ function ScriptWorkspaceView() {
               {proj.corrections.applied.length > 0 && <Typography variant="caption" color="text.secondary">已应用 {proj.corrections.applied.length} 个补丁（timeline 消费链）——回滚 = 反向 patch（CLI）。</Typography>}
             </Stack>}
       </Paper>
+
+      {/* ⑧ 质量观察 · Quality Dashboard（M6-02，C-054：Report 是视图不拥有事实；只查看/定位/跳转，不修复） */}
+      <Paper variant="outlined" sx={{ mt: 2, p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.2 }}>
+          <Box>
+            <Typography sx={{ fontWeight: 800 }}>质量观察 · Quality Dashboard</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>Signal 产生事实，Report 展示事实，Correction 改变事实——观察层不修改 Artifact；修复必须经 Correction Review 人工确认。</Typography>
+          </Box>
+          <Button size="small" variant="outlined" startIcon={busy === 'quality' ? <CircularProgress size={13} color="inherit" /> : <WarningAmberRounded />} onClick={collectQuality} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>{busy === 'quality' ? '采集中…' : '采集质量信号'}</Button>
+        </Stack>
+        {!proj.quality.exists
+          ? <Typography variant="body2" color="text.secondary">未采集——点击「采集质量信号」运行确定性规则（5 个 Signal Provider），生成 snapshot Report（不改变任何 Artifact）。</Typography>
+          : <>
+              <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.2 }} flexWrap="wrap">
+                {proj.quality.report && <>
+                  <Chip size="small" label={`Report ${proj.quality.report.report_id} · snapshot`} sx={{ bgcolor: '#eef0ff', color: '#5264c8', fontWeight: 700, fontSize: 10.5 }} />
+                  {proj.quality.report.summary.error > 0 && <Chip size="small" label={`Errors ${proj.quality.report.summary.error}`} sx={{ bgcolor: '#fdecec', color: '#c05656', fontWeight: 700, fontSize: 10.5 }} />}
+                  {proj.quality.report.summary.warning > 0 && <Chip size="small" label={`Warnings ${proj.quality.report.summary.warning}`} sx={{ bgcolor: '#fff7e8', color: '#b56b11', fontWeight: 700, fontSize: 10.5 }} />}
+                </>}
+              </Stack>
+              {proj.quality.signals.length === 0
+                ? <Typography variant="body2" color="text.secondary">无异常信号。</Typography>
+                : <Stack spacing={.8}>
+                    {proj.quality.signals.map((s) => (
+                      <Paper key={s.signal_id} variant="outlined" sx={{ p: 1.4, borderRadius: 2.5, borderColor: '#e5e8f0', bgcolor: '#fbfcff' }}>
+                        <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={1}>
+                          <Box sx={{ minWidth: 0 }}>
+                            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                              <Chip size="small" label={s.signal_type} sx={{ bgcolor: s.severity === 'error' ? '#fdecec' : '#fff7e8', color: s.severity === 'error' ? '#c05656' : '#b56b11', fontWeight: 700, fontSize: 10.5 }} />
+                              <Typography variant="caption" color="text.secondary" sx={{ fontSize: 10.5 }}>{s.signal_id}</Typography>
+                            </Stack>
+                            <Typography variant="body2" sx={{ mt: .5, fontWeight: 700, fontSize: 13 }}>{s.target.ref}</Typography>
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .2 }}>Source: {s.source_artifact.type} v{s.source_artifact.version}</Typography>
+                          </Box>
+                          <Stack direction="row" spacing={1} flexShrink={0}>
+                            <Button size="small" variant="text" onClick={() => setQcContext(s)} sx={{ color: '#626ed1', fontSize: 12 }}>Open Context</Button>
+                            {/* C-054 ⑥：Open Correction 只打开 M5 Review（不创建 Patch——中间必须经过人工判断） */}
+                            <Button size="small" variant="outlined" onClick={() => { setCorrType('subtitle_shift'); setCorrTarget(''); setCorrDelta(0); setCorrPreview(null); setCorrOpen(true) }} sx={{ borderColor: '#dfe2f2', color: '#626ed1', fontSize: 12 }}>Open Correction</Button>
+                          </Stack>
+                        </Stack>
+                      </Paper>
+                    ))}
+                  </Stack>}
+            </>}
+      </Paper>
     </>}
 
     {/* 创建对话框 */}
@@ -814,6 +891,30 @@ function ScriptWorkspaceView() {
         <Typography variant="body2" color="text.secondary">后续步骤：逐场景生成候选 → 确认 → scene 资产版本（C-036 Rule 4：仅确认的 Artifact Version 创建跨阶段依赖）。</Typography>
       </DialogContent>
       <DialogActions><Button onClick={() => { setHandoffOpen(false) }}>关闭</Button></DialogActions>
+    </Dialog>
+
+    {/* Quality Signal Context（M6-02，C-054 ④：Open Context 只查看证据，不产生事实） */}
+    <Dialog open={qcContext !== null} onClose={() => setQcContext(null)} fullWidth maxWidth="sm">
+      <DialogTitle>质量信号详情<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>quality/signals/{qcContext?.signal_id ?? ''}.json · 只读</Box></DialogTitle>
+      <DialogContent>
+        {qcContext && <Stack spacing={1.2}>
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+            <Chip size="small" label={qcContext.signal_type} sx={{ bgcolor: qcContext.severity === 'error' ? '#fdecec' : '#fff7e8', color: qcContext.severity === 'error' ? '#c05656' : '#b56b11', fontWeight: 700, fontSize: 10.5 }} />
+            <Chip size="small" label={qcContext.severity} sx={{ bgcolor: '#f3f5f8', color: '#6b7280', fontWeight: 700, fontSize: 10.5 }} />
+          </Stack>
+          <Typography variant="body2" sx={{ fontWeight: 700, fontSize: 13 }}>Target: {qcContext.target.artifact_type} · {qcContext.target.ref}</Typography>
+          <Typography variant="caption" color="text.secondary">Source: {qcContext.source_artifact.type} v{qcContext.source_artifact.version}　Generated From: {qcContext.generated_from.map((g) => `${g.type} v${g.version}`).join(' · ') || '—'}</Typography>
+          <Divider />
+          <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>Evidence（证明材料，非评价）</Typography>
+          <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2.5, bgcolor: '#fbfcff', borderColor: '#e5e8f0' }}>
+            <Typography variant="body2" component="pre" sx={{ fontSize: 12, whiteSpace: 'pre-wrap', wordBreak: 'break-all', m: 0, color: '#3d4356' }}>{JSON.stringify(qcContext.evidence, null, 2)}</Typography>
+          </Paper>
+        </Stack>}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={() => setQcContext(null)}>关闭</Button>
+        <Button variant="contained" onClick={() => { setCorrType('subtitle_shift'); setCorrTarget(''); setCorrDelta(0); setCorrPreview(null); setCorrOpen(true); setQcContext(null) }} sx={{ bgcolor: '#626ed1' }}>Open Correction（M5 Review）</Button>
+      </DialogActions>
     </Dialog>
 
     {/* Final Output 预览（C-047 ⑤：/api/media 服务 renders/final 产物） */}

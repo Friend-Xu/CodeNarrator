@@ -45,10 +45,16 @@ def collect_signals(workspace_dir: str) -> list[dict]:
 
 
 def list_signals(workspace_dir: str) -> list[dict]:
-    """已归档 signal 只读投影（按文件名序；供 M6-02 Report 消费）。"""
+    """已归档 signal 只读投影（按文件名序；供 M6-02 Report 消费）。
+
+    signal_id 来自文件名（追加归档，id 即文件名，不进 content——
+    C-053 ③ schema 无 id 字段）。
+    """
     store = ArtifactStore(workspace_dir)
     out_dir = _signals_dir(store)
     out = []
     for p in sorted(out_dir.glob("signal_*.json")):
-        out.append(json.loads(p.read_text(encoding="utf-8")))
+        doc = json.loads(p.read_text(encoding="utf-8"))
+        doc["signal_id"] = p.stem
+        out.append(doc)
     return out

@@ -1,5 +1,13 @@
-"""QualitySignal models（M6-01，A-026/C-053）。"""
+"""QualitySignal models（M6-01/02，A-026~027/C-053~054）。"""
 
+from src.modules.quality_signal.models.quality_report import (
+    REPORT_VERSION,
+    QualityReport,
+    ReportSummary,
+    SignalGroup,
+    SignalRef,
+    SourceSnapshot,
+)
 from src.modules.quality_signal.models.quality_signal import (
     SIGNAL_TYPES,
     SIGNAL_VERSION,
@@ -9,4 +17,6 @@ from src.modules.quality_signal.models.quality_signal import (
 )
 
 __all__ = ["SIGNAL_TYPES", "SIGNAL_VERSION", "QualitySignal",
-           "SignalSource", "SignalTarget"]
+           "SignalSource", "SignalTarget", "REPORT_VERSION",
+           "QualityReport", "ReportSummary", "SignalGroup", "SignalRef",
+           "SourceSnapshot"]

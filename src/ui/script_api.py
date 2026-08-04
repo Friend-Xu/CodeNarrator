@@ -78,6 +78,9 @@ def _projection() -> dict:
         # timeline 只读投影（target 下拉 + Preview 计算源，GUI 不重算）
         "corrections": _corrections_projection(str(ws)),
         "timeline": _timeline_projection(str(ws)),
+        # M6-02（C-054）：Quality Dashboard 投影——最新 Report +
+        # 已归档 signals（只读派生；Report 是视图不拥有事实）
+        "quality": _quality_projection(str(ws)),
     }
 
 
@@ -348,6 +351,53 @@ async def correction_confirm(body: dict):
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
     except Exception as e:
         emit("ErrorOccurred", {"tool": "correction", "error": str(e)})
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+# ── M6-02（C-054）：Quality Dashboard ───────────────────────────
+
+def _quality_projection(workspace_dir: str) -> dict:
+    """Quality 投影：最新 Report + 已归档 signals（只读派生）。
+
+    Report 是视图不拥有事实（C-054 ①）——GUI 只展示 Report 引用
+    的 signal 视图，不重新解释/不排序/无优先级字段（C-054 ⑥）。
+    """
+    from src.modules.quality_signal import latest_report, list_signals
+    report = latest_report(workspace_dir)
+    signals = list_signals(workspace_dir)
+    return {"exists": report is not None, "report": report,
+            "signals": signals}
+
+
+@router.get("/quality")
+def quality_view():
+    """Quality Dashboard 投影（只读；无 collect 无 report → exists False）。"""
+    return _quality_projection(DEFAULT_WS_DIR)
+
+
+@router.post("/quality/collect")
+async def quality_collect():
+    """M6-02 collect + report（C-054 ⑤ snapshot 策略）：collect 新
+    signals（追加归档）→ generate report（新 snapshot，旧 Report
+    不变化）。动作薄壳（C-027：执行无 Proposal）；观察层不改 Artifact。
+    """
+    from src.modules.quality_signal import collect_signals, generate_report
+    from src.ui.events import emit
+    try:
+        signals = await asyncio.to_thread(collect_signals, DEFAULT_WS_DIR)
+        report = await asyncio.to_thread(generate_report, DEFAULT_WS_DIR)
+        emit("QualityCollected", {
+            "signals": len(signals),
+            "report": report["report_id"],
+            "error": report["summary"]["error"],
+            "warning": report["summary"]["warning"],
+        })
+        return _quality_projection(DEFAULT_WS_DIR)
+    except ValueError as e:
+        emit("ErrorOccurred", {"tool": "quality", "error": str(e)})
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        emit("ErrorOccurred", {"tool": "quality", "error": str(e)})
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
 

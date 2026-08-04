@@ -1,9 +1,9 @@
 """SSE 事件总线（事件投影：同一 Runtime 视图 → 同一事件序列，C-017）。
 
-事件词表（C-017 扩展，C-047 ②，C-051）：GenerationStarted /
+事件词表（C-017 扩展，C-047 ②，C-051，C-054）：GenerationStarted /
 ProposalCreated / MaterialRequested / ValidationCompleted / VersionCreated /
 SessionResumed / ErrorOccurred / CompositionStarted / CompositionCompleted /
-CorrectionProposed / CorrectionApplied。
+CorrectionProposed / CorrectionApplied / QualityCollected。
 """
 
 import asyncio
@@ -14,7 +14,7 @@ _subscribers: list[asyncio.Queue] = []
 _EVENT_TYPES = ("GenerationStarted", "ProposalCreated", "MaterialRequested",
                 "ValidationCompleted", "VersionCreated", "SessionResumed",
                 "ErrorOccurred", "CompositionStarted", "CompositionCompleted",
-                "CorrectionProposed", "CorrectionApplied")
+                "CorrectionProposed", "CorrectionApplied", "QualityCollected")
 
 
 def emit(event_type: str, payload: dict) -> None:
