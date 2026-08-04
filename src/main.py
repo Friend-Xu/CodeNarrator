@@ -219,6 +219,29 @@ def script_correct(workspace, patch_id):
     print("Render/Final stale 单跳传播（C-036）；audio/scene/script 不变")
 
 
+@script.command("quality-signal")
+@click.option("--workspace", required=True, help="工作区目录")
+def script_quality_signal(workspace):
+    """M6-01 Quality Signal Collection：确定性规则 → 异常 Signal。
+
+    观察层（A-026/C-053）：不产生内容决策、不修改 Artifact；5 个
+    provider 纯聚合（无排序/无优先级）；signal 归档追加
+    quality/signals/signal_<seq>.json。修复权仍属 M5 Correction。
+    """
+    from src.modules.script_pipeline import ScriptWorkspace
+    try:
+        result = ScriptWorkspace(workspace).run_quality_signals()
+    except ValueError as e:
+        raise click.ClickException(str(e))
+    print(f"Quality Signals Collected: {workspace}/quality/signals/"
+          f"（{result['count']} signals）")
+    for s in result["signals"]:
+        print(f"  [{s['severity']}] {s['signal_type']} -> "
+              f"{s['target']['ref']}"
+              f"（source {s['source_artifact']['type']} "
+              f"v{s['source_artifact']['version']}）")
+
+
 def _load_audit(audit: str | None) -> dict | None:
     if not audit:
         return None

@@ -209,6 +209,20 @@ class ScriptWorkspace:
         from src.services.timeline_patch import load_patch
         return apply_patch(str(self.dir), load_patch(str(self.dir), patch_id))
 
+    def run_quality_signals(self) -> dict:
+        """M6-01 Quality Signal Collection（A-026/C-053）：确定性规则 →
+        异常 Signal。
+
+        观察层：不产生内容决策、不修改任何 Artifact（仅归档追加
+        quality/signals/）；5 个 provider 纯聚合（无排序/无优先级）；
+        修复权仍属 M5 Correction Governance。
+        """
+        if not self.checkpoint_path.exists():
+            raise ValueError("无 checkpoint——先用 create 创建工作区")
+        from src.modules.quality_signal import collect_signals
+        signals = collect_signals(str(self.dir))
+        return {"signals": signals, "count": len(signals)}
+
     def run_final_composition(self, provider=None) -> dict:
         """M4-06A Final Composition（A-018/C-046）：chapter render artifacts
         → final media artifact。
