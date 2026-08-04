@@ -30,7 +30,8 @@
 | A-020 | M5-01 Timeline Fact Correction Contract（Timeline Artifact 受控事实修正：Correction Proposal → Human Confirm → Timeline Patch → vN+1；非编辑器） | 边界冻结（M5） | 模块管线（timeline_assembly / correction / script_pipeline）/ UI（Correction Review） | ✅ 已冻结（M5-01 冻结 2026-08-05；契约冻结，实现未开始） |
 | A-021 | M5-02 TimelinePatch Model（三类 Correction Patch：schema / validator / serialization / inverse；provenance + scope 字段冻结） | 边界冻结（M5） | 模块管线（timeline_patch）/ script_pipeline | ✅ 已登记（M5-02 冻结 2026-08-05；实现完成） |
 | A-022 | M5-03 Timeline Correction Runtime（已确认 Patch 的确定性执行器：base version check → apply → vN+1 → stale 单跳；消费状态防重复） | 边界冻结（M5） | 模块管线（correction / timeline_assembly / script_pipeline） | ✅ 已登记（M5-03 冻结 2026-08-05；实现完成） |
-| A-023 | M5-04 Timeline Correction Review Contract（Timeline Patch 的人工生成入口，非 Timeline 编辑器；Preview 只计算不落盘；无 Suggested/自动检测） | 边界冻结（M5） | UI（script_api / server / App.tsx）/ modules/correction | ✅ 已登记（M5-04 冻结 2026-08-05；实现中） |
+| A-023 | M5-04 Timeline Correction Review Contract（Timeline Patch 的人工生成入口，非 Timeline 编辑器；Preview 只计算不落盘；无 Suggested/自动检测） | 边界冻结（M5） | UI（script_api / server / App.tsx）/ modules/correction | ✅ 已登记（M5-04 冻结 2026-08-05；实现完成） |
+| A-024 | M5 Timeline Fact Correction Freeze Review（F1~F6 核销：Timeline 未特殊化 / Patch 唯一路径 / Governance 未绕过 / Immutable Boundary / Correction≠Editing / Intelligence 边界） | 边界冻结（M5） | docs/M5-Freeze-Review.md | ✅ 已冻结（M5 Freeze Review 通过 2026-08-05；M5 FROZEN） |
 
 ## 二、审计发现（三文档一致性审计，2026-08-03）
 
