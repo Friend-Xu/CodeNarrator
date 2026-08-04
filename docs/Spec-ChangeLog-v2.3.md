@@ -33,6 +33,7 @@
 | A-023 | M5-04 Timeline Correction Review Contract（Timeline Patch 的人工生成入口，非 Timeline 编辑器；Preview 只计算不落盘；无 Suggested/自动检测） | 边界冻结（M5） | UI（script_api / server / App.tsx）/ modules/correction | ✅ 已登记（M5-04 冻结 2026-08-05；实现完成） |
 | A-024 | M5 Timeline Fact Correction Freeze Review（F1~F6 核销：Timeline 未特殊化 / Patch 唯一路径 / Governance 未绕过 / Immutable Boundary / Correction≠Editing / Intelligence 边界） | 边界冻结（M5） | docs/M5-Freeze-Review.md | ✅ 已冻结（M5 Freeze Review 通过 2026-08-05；M5 FROZEN） |
 | A-025 | M6-00 Quality Intelligence Observation Contract（生产链质量事实观察层：Signal ≠ Score / Signal ≠ Decision / Report ≠ Correction / Analyzer 不改 Artifact / Signal 绑定事实来源 / 修复归 M5；不产生内容决策、不修改 Artifact、不替代 Human Correction） | 边界冻结（M6） | 模块管线（quality_signal / quality_report）/ UI（Quality Report Projection） | ✅ 已冻结（M6-00 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
+| A-026 | M6-01 Quality Signal Collection Contract（确定性事实传感器层：Provider 唯一生产入口 / 输入=Artifact Graph+Version Snapshot / Collector 只聚合不判断 / Signal 是 Artifact 不污染生产事实） | 边界冻结（M6） | 模块管线（quality_signal） | ✅ 已冻结（M6-01 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
 
 ## 二、审计发现（三文档一致性审计，2026-08-03）
 
@@ -1388,6 +1389,88 @@ M6-01 第一批 Signal 范围（只做确定性规则，无 LLM）:
   → M7 Automation
 类型: 边界冻结（M6） | 涉及: 模块管线（quality_signal /
       quality_report）/ UI（Quality Report Projection）| 状态:
+      ✅ 已冻结（用户裁决 2026-08-05；契约冻结，实现未开始）
+```
+
+**C-053 M6-01 Quality Signal Collection Boundary（用户裁决 2026-08-05）**
+
+```
+动机: M6-00（C-052）定义"系统观察生产链事实"。M6-01 定位收紧：
+      Quality Signal Collection（关键词 Engine → Collection）——
+      不是质量分析引擎，而是确定性事实传感器层：
+      事实 Artifact → 确定性规则 → 异常 Signal。
+      "Engine" 容易暗示判断质量高低 / 综合评价 / 智能分析；
+      Collection 更贴近实际职责（传感器层）。
+核心边界（八条冻结条款）:
+  1. Signal Provider 是唯一生产入口
+     结构: src/modules/quality_signal/
+       providers/{audio,subtitle,scene,render,graph}_signal.py
+       collector.py
+       models/quality_signal.py
+     禁止 QualityAnalyzer.detect_everything()；允许
+     AudioSignalProvider.collect() 等——每个 Provider 独立负责
+     一个事实域。
+  2. Provider 输入冻结: 只允许 Artifact Graph + Version Snapshot
+     禁止: 读用户操作状态 / 读 GUI 状态 / 调用 LLM / 修改 Artifact
+     例: subtitle provider 允许 timeline v2 + audio boundaries v3
+       → subtitle_boundary_gap；禁止 gap → 自动生成 patch。
+  3. QualitySignal Schema v0.1（extra="forbid"）:
+     {
+       "signal_version": "0.1",
+       "signal_type": "subtitle_boundary_gap",
+       "severity": "warning",
+       "target": {"artifact_type": "timeline",
+                  "ref": "script/ch01/n003"},
+       "source_artifact": {"type": "timeline", "version": 2},
+       "generated_from": [{"type": "audio_boundary", "version": 1}],
+       "evidence": {}
+     }
+     字段职责: signal_type=发生什么异常 / severity=紧急程度 /
+     target=哪里异常 / source_artifact=基于哪个事实 /
+     generated_from=依赖哪些输入 / evidence=证明材料
+  4. Severity 语义冻结: 允许 warning/error；禁止 bad/poor/excellent
+     ——severity 描述"处理优先级"，不是"内容好坏"
+     （例: render_missing/error = 渲染产物缺失，不是视频质量差）
+  5. 第一批 Signal Provider 冻结 5 个:
+     S-A01 Audio Duration Mismatch——audio_manifest + script +
+       timeline；chapter duration != expected narration window →
+       audio_duration_mismatch
+     S-S01 Subtitle Boundary Gap——timeline + audio_boundary；
+       subtitle.start/end vs boundary.start/end →
+       subtitle_boundary_gap
+     S-C01 Scene Empty Window——timeline scene track；
+       scene duration <= 0 or scene without render interval →
+       scene_empty_window
+     S-R01 Render Artifact Missing——checkpoint + render artifact；
+       checkpoint done but artifact missing →
+       render_artifact_missing
+     S-G01 Artifact Stale Chain——ArtifactStore graph；
+       dependency changed, consumer not regenerated → artifact_stale
+  6. Collector 只聚合，不判断:
+     允许 provider → signal[] 聚合 → QualityReport 输入；
+     禁止 signal ranking / score / priority calculation
+     （禁 signals.sort_by_importance()）
+  7. Persistence 边界: Signal 是 Artifact——quality/signals/
+     signal_<seq>.json（或 ArtifactStore artifact_type=quality_signal）；
+     不要塞入 timeline metadata / render manifest / project_ir
+     ——Quality 是观察层，不污染生产事实。
+  8. Non-goals: Quality Score / AI Evaluation / Auto Fix /
+     Patch Generation / User Ranking / Video Aesthetic Assessment /
+     LLM Judge
+范围: src/modules/quality_signal/（schema + 5 providers + collector
+      + persistence）+ 契约/实现测试；CLI script quality-signal
+不做（v0.1）: 阈值配置中心（C-052 预冻结：规则固定、结果透明、
+      证据完整；阈值如需要 → 未来独立 Quality Policy Contract）
+验收（实现期）:
+  A. 5 个 provider 各自独立 collect——输入仅 Artifact Graph +
+     Version Snapshot（无 LLM / 无 GUI 状态 / 无用户操作状态）
+  B. signal 落盘 quality/signals/（seq 编号）；schema 无
+     score/ranking/confidence 字段（extra="forbid" 保证）
+  C. severity 仅 Literal["warning","error"]（schema 冻结）
+  D. collector 纯聚合——输出无排序 / 无优先级字段
+  E. 生产链制造异常（改 timeline / 删 render 产物）→ collect
+     检出对应 signal；S-G01 = ArtifactStore stale 投影
+类型: 边界冻结（M6） | 涉及: 模块管线（quality_signal）| 状态:
       ✅ 已冻结（用户裁决 2026-08-05；契约冻结，实现未开始）
 ```
 
