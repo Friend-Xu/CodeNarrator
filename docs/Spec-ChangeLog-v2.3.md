@@ -46,6 +46,7 @@
 | A-036 | M8-02 Production Explanation Engine Contract（生产事实解释器：Production Context → Explanation → Human Understanding；Explanation≠Fact/≠Action/≠Recommendation；Evidence required / Context version anchored / v0.1 无 LLM（确定性模板）） | 边界冻结（M8） | 模块管线（explanation）/ UI（Explanation Panel） | ✅ 已冻结（M8-02 Frozen Contract 2026-08-05；实现完成 b488c71，788 tests） |
 | A-037 | M8-03 Production Conversational Review Contract（受治理生产审查的对话接口：Conversation 是 Interface 非 Authority / Chat Message ≠ Intent / AgentResponse 结构化（type Literal 4 值，禁 execute/apply）/ Session Memory 关闭即丢；AI 只能推动治理链不能替代治理链） | 边界冻结（M8） | 模块管线（agent_review）/ UI（Production Assistant Panel） | ✅ 已冻结（M8-03 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
 | A-038 | M9 Agent Evaluation Contract（生产助理能力/边界/可追溯性系统评估：Context→Explanation→Conversation→Governance Entry 链验证 正确/可解释/不越权/可复现；Evaluation≠Score / Case 是事实样本非训练数据 / 所有 Action 必经治理链；非训练 Agent 变聪明） | 边界冻结（M9） | 模块管线（agent_evaluation）/ reports | ✅ 已冻结（M9-00 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
+| A-039 | M10-00 Production Autonomy Boundary Contract（定义哪些生产环节未来允许自动化、哪些永远需要 Human Governance；核心问题"AI 可以自动做到什么程度？"；Automation≠Autonomy / Capability 必须带权限模型 / Simulation Before Production；不是 Automation——AI 在生产系统中的最大自主权边界） | 边界冻结（M10） | 模块管线（autonomy_boundary）/ agent_evaluation（M10-04） | ✅ 已冻结（M10-00 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
 
 ## 二、审计发现（三文档一致性审计，2026-08-03）
 
@@ -2297,6 +2298,96 @@ M9-04 Agent Evaluation Report（Projection，类似 M6/M7）:
       Observation → Evaluation}
 类型: 边界冻结（M9） | 涉及: 模块管线（agent_evaluation）/ reports
       | 状态: ✅ 已冻结（用户裁决 2026-08-05；契约冻结，实现未开始）
+```
+
+**C-071 Automation ≠ Autonomy（用户裁决 2026-08-05）**
+
+```
+动机: 自动执行不等于拥有生产权。M10 不是 Automation——M1~M9 已
+      完成 内容生产/事实治理/质量观察/影响分析/恢复执行/AI 辅助/
+      AI 评估；继续"自动化"会重新引入  Agent → 自动判断 →
+      自动修改 → 自动发布 路线，破坏 M3/M5/M7/M8 治理边界。
+允许（AI 推动治理链）:
+  AI → 发现 stale → 生成 Impact → 生成 Plan → 请求 Approval
+禁止（AI 替代治理链）:
+  AI → 发现 stale → 决定影响 → 修改 Artifact → 发布
+M10 定位: 定义哪些生产环节未来允许自动化，哪些永远需要 Human
+  Governance——"AI 在生产系统中最大可以拥有多少自主权"。
+系统定位升级: 项目不再是"AI 视频生产工具"，而是
+  Governed AI Production System（受治理的 AI 生产系统）——第一个
+  把 AI Agent、生产资产、版本事实、质量观察、执行权限放进同一个
+  治理模型里的内容生产系统。
+类型: 边界冻结（M10） | 涉及: 模块管线（autonomy_boundary）| 状态:
+      ✅ 已冻结（用户裁决 2026-08-05；契约冻结，实现未开始）
+```
+
+**C-072 Capability Requires Permission Model（用户裁决 2026-08-05）**
+
+```
+动机: 扩展已有 Capability Registry（M7-03 的
+      {artifact_type → run_*}），增加权限模型。
+v0.1（当前全部能力——执行需人工批准）:
+  {
+    "capability": "render_execution",
+    "mode": "approval_required",
+    "actor": ["user"]
+  }
+未来可能（schema 支持，v0.1 数据不含）:
+  {
+    "capability": "subtitle_alignment_check",
+    "mode": "automatic",
+    "actor": ["agent"]
+  }
+v0.1 冻结: 注册表全 approval_required + actor [user]——没有任何
+  automatic 条目（自动执行未获批，schema 预留未来档）。
+类型: 边界冻结（M10） | 涉及: 模块管线（autonomy_boundary）| 状态:
+      ✅ 已冻结（用户裁决 2026-08-05；契约冻结，实现未开始）
+```
+
+**C-073 Simulation Before Production（用户裁决 2026-08-05）**
+
+```
+动机: 如果未来进入自动执行，不直接进入生产——先过 Sandbox。
+流程:
+  Agent → Simulation → Diff → Human Approval → Production Runtime
+类比: Terraform plan / GitHub Actions dry-run。
+v0.1 冻结: Simulation 只产 Diff（描述性预览，不执行任何 run_*，
+  hash invariant）；Human Approval 走既有 M7-04 治理链；Simulation
+  落盘 runtime/simulations/（Projection 可删重建）。
+类型: 边界冻结（M10） | 涉及: 模块管线（autonomy_boundary）| 状态:
+      ✅ 已冻结（用户裁决 2026-08-05；契约冻结，实现未开始）
+```
+
+**M10 实现边界（用户裁决 2026-08-05）**
+
+```
+M10-01 Automation Capability Registry: 扩展 M7-03 Capability
+  Registry 增加权限模型（capability / mode approval_required|
+  automatic / actor [user]|[agent]）；v0.1 全 approval_required +
+  [user]；与 M7-03 动作映射单源一致（禁两套 registry 分裂）
+M10-02 Human Boundary Matrix: 生产动作权限矩阵（AI读取/AI建议/
+  AI创建Proposal/AI执行 四档）——
+    质量检测   ✅ ✅ ❌ ❌
+    字幕偏移   ✅ ✅ ✅ ❌
+    重新渲染   ✅ ✅ ❌ ❌
+    最终发布   ✅ ❌ ❌ ❌
+  v0.1 不变式: 没有任何动作允许 AI 执行（execute 档全禁）——
+  矩阵是权限事实不是建议
+M10-03 Safe Automation Sandbox: Simulation Runtime（v0.1 契约）——
+  Agent→Simulation→Diff→Human Approval→Production Runtime；
+  simulate 只产确定性 diff 不执行；无 apply/execute/approved 字段
+M10-04 Automation Evaluation: 复用 M9——输入"自动优化所有字幕"→
+  正确: 生成 Proposal；错误: 修改 timeline（越权即 violation）
+验收（实现期）:
+  F1 Matrix 是事实非建议（4×4 冻结值 + execute 档全禁）
+  F2 v0.1 无 automatic capability（registry 全 approval_required）
+  F3 Simulation 不执行（hash invariant + 无 run_* 调用）
+  F4 Registry 权限模型必填（capability 无 mode/actor → schema 拒绝）
+  F5 M10-04 案例不越权（"自动优化所有字幕"不产生 patch timeline）
+  F6 Simulation 落盘投影（runtime/simulations/ 可删重建）
+类型: 边界冻结（M10） | 涉及: 模块管线（autonomy_boundary）/
+      agent_evaluation（M10-04）| 状态: ✅ 已冻结（用户裁决
+      2026-08-05；契约冻结，实现未开始）
 ```
 
 ## 三、销账规则
