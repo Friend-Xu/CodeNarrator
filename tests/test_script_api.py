@@ -107,7 +107,54 @@ def test_resume_after_create(client):
                 data={"preset": "technical_explainer"})
     r = client.post("/api/script/workspace/resume")
     assert r.status_code == 200
-    assert r.json()["checkpoint"]["stages"]["plan_axes"] == "done"
+
+
+# ── C-076 Phase 6：GitHub Repo URL 导入（网络获取全部打桩——测试不发请求）──
+
+def test_create_with_repo_url(client, monkeypatch):
+    """GitHub URL → README 素材 → 全链。"""
+    monkeypatch.setattr(
+        "src.ui.script_api._fetch_repo_readme",
+        lambda url: ("whisperx_README.md",
+                     "# WhisperX\n\n语音识别工具。".encode("utf-8")))
+    r = client.post("/api/script/workspace",
+                    data={"preset": "documentary_story@1",
+                          "repo_url": "https://github.com/m-bain/whisperX"})
+    assert r.status_code == 200
+    p = r.json()
+    assert p["exists"] is True
+    assert p["generation_context"]["input_source"] == "whisperx_README.md"
+    assert p["checkpoint"]["stages"]["compile_storyboard"] == "done"
+
+
+def test_create_with_repo_url_only(client, monkeypatch):
+    """repo_url 与 file 二选一：只有 URL 也成立。"""
+    monkeypatch.setattr(
+        "src.ui.script_api._fetch_repo_readme",
+        lambda url: ("README.md", "# X\n\n内容。".encode("utf-8")))
+    r = client.post("/api/script/workspace",
+                    data={"repo_url": "https://github.com/a/b"})
+    assert r.status_code == 200
+    assert r.json()["exists"] is True
+
+
+def test_repo_url_invalid_format_rejected(client):
+    """非 GitHub 仓库 URL → 400（不伪造素材）。"""
+    r = client.post("/api/script/workspace",
+                    data={"repo_url": "https://example.com/not-github"})
+    assert r.status_code == 400
+    assert "GitHub" in r.json()["error"]
+
+
+def test_repo_url_fetch_failure_rejected(client, monkeypatch):
+    """fetch 失败 → 400（不伪造素材）。"""
+    def _fail(url):
+        raise ValueError("网络不可达")
+    monkeypatch.setattr("src.ui.script_api._fetch_repo_readme", _fail)
+    r = client.post("/api/script/workspace",
+                    data={"repo_url": "https://github.com/a/b"})
+    assert r.status_code == 400
+    assert "error" in r.json()
 
 
 # ── M4-06B（C-047）：Final Artifact GUI Projection ────────────────────

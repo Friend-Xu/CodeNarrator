@@ -123,19 +123,56 @@ def workspace():
     return _projection()
 
 
+def _fetch_repo_readme(url: str) -> tuple[str, bytes]:
+    """GitHub Repo URL → README 素材（raw.githubusercontent.com）。
+
+    仅支持 https://github.com/owner/repo 形态；main/master 分支依次
+    尝试；失败 → ValueError（不伪造素材——C-076 Phase 6）。
+    """
+    import re
+    import urllib.request
+    m = re.match(r"https?://github\.com/([^/]+)/([^/]+)/?$",
+                 url.strip())
+    if not m:
+        raise ValueError(f"仅支持 GitHub 仓库 URL: {url}")
+    owner, repo = m.group(1), m.group(2)
+    for branch in ("main", "master"):
+        raw = (f"https://raw.githubusercontent.com/{owner}/{repo}/"
+               f"{branch}/README.md")
+        try:
+            with urllib.request.urlopen(raw, timeout=15) as r:
+                return f"{repo}_README.md", r.read()
+        except Exception:
+            continue
+    raise ValueError(f"无法获取 {owner}/{repo} 的 README"
+                     f"（网络不可达或仓库不存在）")
+
+
 @router.post("/workspace")
 async def create_workspace(file: UploadFile | None = File(None),
-                           preset: str = Form("")):
-    """创建工作区并运行剧本管线（A-011）。preset 解析唯一发生点。"""
-    if file is None:
-        return JSONResponse({"ok": False, "error": "需要 source 文件"}, status_code=400)
+                           preset: str = Form(""),
+                           repo_url: str = Form("")):
+    """创建工作区并运行剧本管线（A-011）。preset 解析唯一发生点。
+
+    source 二选一：上传文件（file）或 GitHub Repo URL（repo_url——
+    C-076 Phase 6：拉取 README 作为源素材，input_source 记录 URL）。
+    """
+    if file is None and not repo_url:
+        return JSONResponse({"ok": False,
+                             "error": "需要 source 文件或 GitHub Repo URL"},
+                            status_code=400)
     try:
-        # 临时目录内用原文件名保存：input_source 记录真实来源名（A-011 意图事实）
+        # 临时目录内保存素材：input_source 记录真实来源（A-011 意图事实）
         tmpdir = tempfile.mkdtemp(prefix="cn_script_src_")
-        safe = (file.filename or "source.md").replace("\\", "_").replace("/", "_")
-        tmp_path = str(Path(tmpdir) / safe)
         try:
-            Path(tmp_path).write_bytes(await file.read())
+            if repo_url:
+                source_name, source_bytes = _fetch_repo_readme(repo_url)
+            else:
+                source_name = (file.filename or "source.md") \
+                    .replace("\\", "_").replace("/", "_")
+                source_bytes = await file.read()
+            tmp_path = str(Path(tmpdir) / source_name)
+            Path(tmp_path).write_bytes(source_bytes)
             result = await asyncio.to_thread(
                 _ws().create, tmp_path, preset_ref=preset or None)
         finally:
