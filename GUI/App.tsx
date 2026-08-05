@@ -445,6 +445,15 @@ type ImpactReportView = {
   affected: { artifact: string; version: string; impact: 'direct' | 'transitive' }[]
   unaffected: { artifact: string; version: string }[]
 }
+// M7-03（C-059）：Regeneration Plan——生产恢复建议图（不执行/不批准/不修改）
+type RegenerationPlanView = {
+  plan_id: string
+  plan_version: string
+  source: { artifact: string; version: string }
+  impact_report_ref: string
+  steps: { order: number; action: string; target: string; reason: string }[]
+  status: 'generated' | 'reviewed' | 'dismissed'
+}
 type ScriptProj = {
   exists: boolean; workspace_dir: string
   preset: ScriptPreset | null
@@ -483,6 +492,8 @@ function ScriptWorkspaceView() {
   const [prodState, setProdState] = useState<ProductionStateView | null>(null)
   // M7-02（C-058）：Impact 对话框（解释性视图，无执行动作）
   const [impactReport, setImpactReport] = useState<ImpactReportView | null>(null)
+  // M7-03（C-059）：Regeneration Plan 对话框（生产恢复建议图，无执行动作）
+  const [planReport, setPlanReport] = useState<RegenerationPlanView | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const load = useCallback(async () => {
     try { const r = await fetch(`${BACKEND}/api/script/workspace`); if (r.ok) setProj(await r.json()) } catch { /* 后端不可达 */ }
@@ -678,6 +689,24 @@ function ScriptWorkspaceView() {
       if (j.report_id) setImpactReport(j)
       else setNotice(j.error ?? '影响分析失败')
     } catch { setNotice('后端不可达：影响分析失败') }
+    setBusy(null)
+  }
+  // M7-03（C-059）：Regeneration Plan（引用最新 Impact Report；不执行/不批准）
+  const runPlan = async () => {
+    setBusy('plan')
+    try {
+      const ir = await fetch(`${BACKEND}/api/script/production/impact`)
+      const reports = (await ir.json()).reports
+      if (!reports?.length) { setNotice('先执行影响分析（View Impact）——Plan 输入引用 Impact Report（C-059 ③）。'); setBusy(null); return }
+      const ref = reports[reports.length - 1].report_id
+      const r = await fetch(`${BACKEND}/api/script/production/plan`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ impact_report_ref: ref, source_change: { artifact: 'timeline' } }),
+      })
+      const j = await r.json()
+      if (j.plan_id) setPlanReport(j)
+      else setNotice(j.error ?? '计划生成失败')
+    } catch { setNotice('后端不可达：计划生成失败') }
     setBusy(null)
   }
 
@@ -899,9 +928,9 @@ function ScriptWorkspaceView() {
                 })}
               </Stack>
               <Stack direction="row" spacing={1} sx={{ mt: 1.4 }}>
-                {/* C-057 F5 / C-058 ⑥：只能查看（Impact 已实现；Regeneration Plan 待 M7-03）；无 Regenerate/Apply/Fix */}
+                {/* C-057 F5 / C-058 ⑥ / C-059 ①：只能查看（Impact/Plan 已实现；Execution Approval 待 M7-04）；无 Regenerate/Apply/Fix/Run Now/Execute */}
                 <Button size="small" variant="outlined" startIcon={busy === 'impact' ? <CircularProgress size={12} color="inherit" /> : <AutoAwesomeRounded />} onClick={runImpact} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1', fontSize: 12 }}>{busy === 'impact' ? '分析中…' : 'View Impact'}</Button>
-                <Button size="small" variant="outlined" onClick={() => setNotice('Regeneration Planning（M7-03）待实现——计划不是执行（禁 plan.apply）。')} sx={{ borderColor: '#dfe2f2', color: '#626ed1', fontSize: 12 }}>View Regeneration Plan</Button>
+                <Button size="small" variant="outlined" startIcon={busy === 'plan' ? <CircularProgress size={12} color="inherit" /> : <LayersRounded />} onClick={runPlan} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1', fontSize: 12 }}>{busy === 'plan' ? '规划中…' : 'View Regeneration Plan'}</Button>
               </Stack>
             </>}
       </Paper>
@@ -1139,6 +1168,44 @@ function ScriptWorkspaceView() {
       <DialogActions>
         <Button onClick={() => setImpactReport(null)}>关闭</Button>
         <Button variant="contained" onClick={() => setImpactReport(null)} sx={{ bgcolor: '#626ed1' }}>Export Report</Button>
+      </DialogActions>
+    </Dialog>
+
+    {/* M7-03（C-059 ①）：Regeneration Plan 对话框——生产恢复建议图（无 Run Now/Execute/Fix） */}
+    <Dialog open={planReport !== null} onClose={() => setPlanReport(null)} fullWidth maxWidth="sm">
+      <DialogTitle>Regeneration Plan<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>生产恢复建议图 · 不执行/不批准/不修改（C-059）</Box></DialogTitle>
+      <DialogContent>
+        {planReport && <Stack spacing={1.4}>
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+            <Chip size="small" label={`Reason: ${planReport.source.artifact} ${planReport.source.version} changed`} sx={{ bgcolor: '#eef0ff', color: '#5264c8', fontWeight: 700, fontSize: 10.5 }} />
+            <Typography variant="caption" color="text.secondary">{planReport.plan_id} · {planReport.status} · {planReport.impact_report_ref}</Typography>
+          </Stack>
+          <Box>
+            <Typography sx={{ fontWeight: 800, fontSize: 12.5, mb: .6 }}>Steps</Typography>
+            <Stack spacing={.6}>
+              {planReport.steps.map((s) => (
+                <Paper key={s.order} variant="outlined" sx={{ px: 1.4, py: .9, borderRadius: 2, borderColor: '#e9ebf2', bgcolor: '#fafbfe', display: 'flex', alignItems: 'center', gap: 1.2 }}>
+                  <Typography sx={{ fontSize: 12, fontWeight: 800, color: '#8a91a0', width: 22 }}>{s.order}</Typography>
+                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#3f4659' }}>{s.action} → {s.target}</Typography>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{s.reason}</Typography>
+                  </Box>
+                </Paper>
+              ))}
+            </Stack>
+          </Box>
+          <Divider />
+          <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>Plan（快照 · runtime/regeneration_plans/）</Typography>
+          <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2.5, bgcolor: '#fbfcff', borderColor: '#e5e8f0' }}>
+            <Typography variant="body2" component="pre" sx={{ fontSize: 11.5, whiteSpace: 'pre-wrap', wordBreak: 'break-all', m: 0, color: '#3d4356' }}>{JSON.stringify(planReport, null, 2)}</Typography>
+          </Paper>
+        </Stack>}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={() => setPlanReport(null)}>关闭</Button>
+        {/* C-059 ①⑦：执行批准属 M7-04（ExecutionApproval）；这里只是 Request（占位） */}
+        <Button variant="outlined" onClick={() => setNotice('Execution Approval（M7-04）待实现——Plan 不拥有执行权；批准后走既有 run_* 链。')} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>Request Approval</Button>
+        <Button variant="contained" onClick={() => setPlanReport(null)} sx={{ bgcolor: '#626ed1' }}>Export Plan</Button>
       </DialogActions>
     </Dialog>
 

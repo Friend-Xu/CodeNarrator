@@ -502,6 +502,34 @@ async def impact_analyze(body: dict):
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
 
+@router.get("/production/plans")
+def production_plans():
+    """M7-03（C-059 Snapshot）：已归档 Regeneration Plan 快照（只读）。"""
+    from src.modules.production_intelligence import list_plans
+    return {"plans": list_plans(DEFAULT_WS_DIR)}
+
+
+@router.post("/production/plan")
+async def production_plan(body: dict):
+    """M7-03（C-059）：Impact Report + Artifact Graph → 生产恢复建议图。
+
+    生成可审查计划，不执行/不批准/不修改（F1 hash invariant）；
+    step 来自 Capability Registry 引用既有 run_*（C-059 ②⑤）；
+    无 apply/run 端点（F4）；Plan 无 approvedBy/approvedAt（F5）。
+    """
+    from src.modules.production_intelligence import generate_plan
+    try:
+        impact_ref = str(body.get("impact_report_ref", ""))
+        src = str(body.get("source_change", {}).get("artifact", ""))
+        plan = await asyncio.to_thread(generate_plan, DEFAULT_WS_DIR,
+                                       impact_ref, src)
+        return plan
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
 @router.post("/correction/reject")
 async def correction_reject(body: dict):
     """M5-04 reject：不产生变更（Proposal 状态 rejected，C-051 ⑤）。"""
