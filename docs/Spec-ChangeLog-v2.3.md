@@ -2695,6 +2695,38 @@ F6 Product Boundary ✅ PASS:
       GUI/App.tsx / src/ui/script_api.py（只读）/ src/ui/server.py
       （文件服务）| 状态: ✅ 已冻结（用户裁决 2026-08-05；实施
       需按契约单独授权）
+```
+
+**C-082 Beta Demo Validation Contract（Beta Demo 产品验收，用户裁决 2026-08-05）**
+
+```
+动机: 系统已完成收敛（M1~M10 架构证明 → C-077 → C-078 → C-079 →
+      C-081 → Beta Demo 验证）；此时继续人工探索会重入工程视角。
+      本契约是产品验收不是 Demo 制作——验证第一次打开的技术
+      创作者能否通过 Production Workspace 完成完整生产闭环。
+① 验收对象: CodeNarrator 自介绍视频（Repo → v1 → 修改"把 Agent
+  Boundary 部分讲浅一点" → v2）
+② 9 步 → Workspace 映射（现状核查）: 创建工作区（GitHub URL+
+  预设）→ Source 投影 → Story Blueprint+Scenes → Scene
+  Proposal/Accept → Run Production Chain → Assistant 修改 →
+  Impact 解释 → Approval → Regeneration → Deliver（final v2）
+③ A-E 五阶段: A Import（Source 区非 JSON 入口、无旧 Project 概念、
+  30 秒进入理解）/ B Story（Blueprint Why/Problem/Solution/
+  Architecture/Demo 自然、无旧 Step Approval）/ C Scenes（Scene
+  Card 像创作卡片、无模型选择器无生成按钮）/ D Modification
+  （最重要: Assistant Why?/What changes?/Proceed? 链路——展示
+  AI 理解影响但不越权修改）/ E Deliver（v1/v2 并存、Final 状态、
+  版本差异）
+④ 问题记录规则: 不记录"哪里不好看"；只记 P0 产品断裂（用户不
+  知道下一步/Assistant 找不到/区域跳跃）/ P1 能力缺口（必须人工
+  但无入口/需解释但无投影）/ P2 体验优化（布局/文案/动画）；
+  只进三桶: Beta Blocker / Product Polish / Post-Beta Backlog
+⑤ Beta MVP Pass 标准: 全流程真实产物无 mock / 修改→影响→确认→
+  再生成真实走治理链 / 30 分钟内 v1+v2 / 视频内容有效
+⑥ 明确禁止: 本轮不产生 M11~M13、不产生 Agent/Automation/
+  Governance Enhancement——问题只进三桶不进入架构扩张
+类型: 边界冻结（Beta Demo Validation Contract） | 涉及: docs |
+      状态: ✅ 已冻结（用户裁决 2026-08-05；冻结后实跑 Demo）
 
 ## 三、销账规则
 
