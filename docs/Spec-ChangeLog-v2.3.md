@@ -38,7 +38,8 @@
 | A-028 | M6-03 Quality Assisted Correction Proposal Contract（候选修正生成层：AI 解释问题并生成候选 Patch Proposal，不产生事实修改、不绕过 Human Confirm；Signal → AssistedProposal → Human Review → Correction Proposal → TimelinePatch） | 边界冻结（M6） | 模块管线（quality_signal）/ UI（Quality Dashboard） | ✅ 已冻结（M6-03 Frozen Contract 2026-08-05；实现完成 8cb39e7，727 tests） |
 | A-029 | M7-00 Production Intelligence Contract（生产智能层：不改变生产事实只投影——State Projection / Impact Analysis / Regeneration Plan（禁 apply 只 preview）/ Execution Approval（approvedBy=user 禁 ai）；AI 可读/解释/建议，不可 apply/approve/trigger） | 边界冻结（M7） | docs/PRODUCTION-INTELLIGENCE-M7-v0.1.md / 模块管线（production_intelligence） | ✅ 已冻结（M7-00 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
 | A-030 | M7-01 Production State Projection Contract（Artifact Graph 状态的人类可读投影：不产生状态 / state=current|stale|missing|unknown（State≠Quality）/ stale 只消费 generated_from+stale_edges / 不注册 ArtifactStore 存 runtime/ / GUI 无执行动作） | 边界冻结（M7） | 模块管线（production_intelligence）/ UI（Production Overview） | ✅ 已冻结（M7-01 Frozen Contract 2026-08-05；实现完成 8dbf236，735 tests） |
-| A-031 | M7-02 Production Impact Analysis Contract（根据 Artifact Graph 版本变化生成受影响范围解释性投影：不拥有依赖事实 / impact=direct|transitive（禁 severity）/ 不产生 Regeneration Plan / 快照存 runtime/impact_reports/ / GUI 只 View Impact+Export） | 边界冻结（M7） | 模块管线（production_intelligence）/ UI（Production Overview） | ✅ 已冻结（M7-02 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
+| A-031 | M7-02 Production Impact Analysis Contract（根据 Artifact Graph 版本变化生成受影响范围解释性投影：不拥有依赖事实 / impact=direct|transitive（禁 severity）/ 不产生 Regeneration Plan / 快照存 runtime/impact_reports/ / GUI 只 View Impact+Export） | 边界冻结（M7） | 模块管线（production_intelligence）/ UI（Production Overview） | ✅ 已冻结（M7-02 Frozen Contract 2026-08-05；实现完成 5c1dd74，744 tests） |
+| A-032 | M7-03 Production Regeneration Planning Contract（生产恢复建议图：根据 Impact Report + Artifact Graph 生成可审查的重新生产步骤计划——不执行/不批准/不修改；Step 来自 Capability Registry 引用既有 run_*；状态 Literal[generated,reviewed,dismissed] 无 approved） | 边界冻结（M7） | 模块管线（production_intelligence）/ UI（Production Overview） | ✅ 已冻结（M7-03 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
 
 ## 二、审计发现（三文档一致性审计，2026-08-03）
 
@@ -1763,6 +1764,66 @@ M6-01 第一批 Signal 范围（只做确定性规则，无 LLM）:
 范围: src/modules/production_intelligence/（impact_report schema +
       impact analyzer）+ script_api impact 端点（GET /impact 快照
       列表 + POST /impact/analyze）+ GUI Impact 对话框 + 测试
+类型: 边界冻结（M7） | 涉及: 模块管线（production_intelligence）/
+      UI（Production Overview）| 状态: ✅ 已冻结（用户裁决
+      2026-08-05；契约冻结，实现未开始）
+```
+
+**C-059 M7-03 Regeneration Planning Boundary（用户裁决 2026-08-05）**
+
+```
+动机: M7-02（C-058）后 M7 核心方向清晰：State=现在什么状态，
+      Impact=变化影响谁，Regeneration Planning=如果恢复生产需要
+      执行哪些既有能力。M7-03 是最容易越界的位置——必须保持：
+      Regeneration Plan ≠ Workflow Engine / ≠ Auto Execute /
+      ≠ AI Decision。它只是生产恢复建议图（execution preview）。
+核心一句: Regeneration Plan describes how the system could recover
+      production state; it never performs recovery.
+核心边界（七条冻结条款）:
+  1. Plan 不拥有执行权——允许 Generate Plan / View Plan /
+     Approve Plan；禁止 Plan.apply() / execute() / fix()
+     （Terraform plan → human approve → apply 类比，非
+     plan() → automatic apply()）
+  2. Plan 不创建新 Runtime——不新增 RegenerationRuntime /
+     RepairEngine / AutoExecutor；只引用已有能力
+     {action: "render_execution", runtime: "run_render_execution"}
+     （M7-04 Execution Approval → 已有 run_* 链）
+  3. Plan 输入 {impact_report_ref, source_change{artifact,
+     version}}——禁止用户直接输入 {"regenerate": "video"}
+     （绕过 Artifact Graph）
+  4. Plan Schema v0.1（extra="forbid"）:
+     {plan_version "0.1", source{artifact, version},
+      impact_report_ref, steps[{order, action, target, reason}],
+      status}
+  5. Step 来源冻结——Plan step 必须来自已有 runtime registry：
+     Artifact type → Capability Registry → Runtime Action；
+     禁止 if artifact=="timeline": action="render" 式硬编码
+     （新增 artifact 会越来越多 if）
+  6. Plan 不判断质量——禁止 reason:"video quality poor"
+     （M6 Quality 发现异常 vs M7 处理生产依赖，两体系分离）；
+     允许 reason:"timeline version changed"
+  7. Plan 状态 Literal["generated", "reviewed", "dismissed"]——
+     无 approved（approved 是执行批准，属 M7-04；M7-04 产生
+     ExecutionApproval）；v0.1 只 generated（reviewed/dismissed
+     转变端点属未来扩展）
+GUI: View Plan 展示 Reason（Timeline v2 changed）+ Steps（1 Render
+      Execution / 2 Final Composition）+ Export Plan + Request
+      Approval（M7-04 占位）；禁止 Run Now / Execute / Fix
+Snapshot: 与 M7-02 一致——runtime/regeneration_plans/plan_<seq>.json，
+      不是 ArtifactStore（Plan 不是作品）
+验收（实现期）:
+  F1 No Artifact Mutation: 生成 Plan 前后 artifact hash unchanged
+  F2 Impact Source Only: 输入 timeline v2，改变 graph → 输出自动变化
+  F3 Runtime Validity: Plan step 必须对应 existing runtime；
+     不存在 runtime → 生成 "unknown_capability"，不能伪造
+  F4 No Execution: API 允许 POST /production/plan + GET
+     /production/plans；禁止 POST /production/plan/apply、
+     /production/plan/run
+  F5 Approval Boundary: Plan 生成不能出现 approvedBy / approvedAt
+     （属 M7-04）
+范围: src/modules/production_intelligence/（regeneration_plan schema +
+      planner with capability registry）+ script_api plan 端点 +
+      GUI Plan 对话框 + 测试
 类型: 边界冻结（M7） | 涉及: 模块管线（production_intelligence）/
       UI（Production Overview）| 状态: ✅ 已冻结（用户裁决
       2026-08-05；契约冻结，实现未开始）
