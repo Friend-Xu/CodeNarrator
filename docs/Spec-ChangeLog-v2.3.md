@@ -2465,6 +2465,50 @@ F6 Product Boundary ✅ PASS:
       后续 Product Capability Review → Beta MVP）
 ```
 
+**C-076 Workspace Projection Boundary（UX Implementation Boundary，用户裁决 2026-08-05）**
+
+```
+动机: UX 收敛实施护栏（不是新里程碑）——前端重构过程中不得破坏
+      已稳定的治理边界。当前最大风险: 工程能力超过产品表达能力
+      （UI 暴露 M1~M10 架构师视角，用户应看到 Repo→它是什么→
+      讲什么→视频什么样→哪里有问题→要不要重新生成→最终视频）。
+① Workspace 是用户生产空间，不是系统管理台:
+  保留: Source / Story / Scenes / Production / Assistant
+  隐藏（不删除→Advanced/Debug/Developer View）: Agent Context
+    Inspector / Quality Signal raw list / Impact Report JSON /
+    Capability Registry / Decision Log
+  类比: GitHub 用户看到 Commit/PR/Actions，不默认看到 git object
+    database/packfile/ref namespace——这些东西证明系统可信，
+    但不是用户价值入口
+② Assistant 是唯一 AI 入口: 收敛 Quality Dashboard / Agent
+  Context / Production Assistant / Correction Review 多个 AI
+  感知入口 → 所有 AI 行为从 Assistant 进入（Why?→Explain /
+  What changes?→Impact / Proceed?→Approval）
+③ 六区最终结构（冻结）: Source（Repo/README/Architecture）/
+  Story Blueprint（Why/Problem/Solution/Demo）/ Scenes（Scene
+  cards: Visual/Voice/Status）/ Production（Timeline/Audio/Render/
+  Versions/Final Output）/ Assistant 常驻
+④ Timeline 位置调整: Timeline 是 Production implementation
+  detail 不是 Creation starting point（CodeNarrator 不是
+  Premiere）——默认 Scene Card → Timeline，而非 Timeline → Scene
+⑤ Context Inspector 处理: 不删除——改成 Developer Mode/
+  Advanced/System Inspector（Agent Context/Quality Signals/
+  Impact Graph/Decision Log），普通用户看不到，技术用户打开后
+  "这个东西是真的有治理架构"——成为技术壁垒展示
+⑥ Beta Demo 唯一验证: CodeNarrator 自介绍视频流程（打开→输入
+  GitHub Repo→30 秒理解→Story Blueprint→Scene Cards→生成视频→
+  修改"Agent Boundary 讲简单一点"→Assistant Why?（Scene 6 变化）
+  /What changes?（影响 Scene 6+Timeline 04:30-05:20）/Proceed?
+  （Approval）→生成 v2→输出）——流程顺畅则 Beta MVP 成立
+实施顺序（7 Phase）: Phase 1 App Shell 三栏重构（Source/Story/
+  Production）→ Phase 2 Assistant 常驻化 → Phase 3 Scene Card
+  产品化 → Phase 4 Timeline 降级嵌入 → Phase 5 Advanced Inspector
+  收口 → Phase 6 首次创建流程 GitHub URL → Phase 7 Demo Scenario
+  跑通；不增加 M11，不增加新 Agent 能力
+类型: 边界冻结（UX Implementation Boundary） | 涉及: GUI/App.tsx /
+      src/ui/script_api.py | 状态: ✅ 已冻结（用户裁决 2026-08-05）
+```
+
 ## 三、销账规则
 
 - 每项落回对应文档后，状态改为"已同步"并注明落回位置
