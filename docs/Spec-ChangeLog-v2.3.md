@@ -41,7 +41,8 @@
 | A-031 | M7-02 Production Impact Analysis Contract（根据 Artifact Graph 版本变化生成受影响范围解释性投影：不拥有依赖事实 / impact=direct|transitive（禁 severity）/ 不产生 Regeneration Plan / 快照存 runtime/impact_reports/ / GUI 只 View Impact+Export） | 边界冻结（M7） | 模块管线（production_intelligence）/ UI（Production Overview） | ✅ 已冻结（M7-02 Frozen Contract 2026-08-05；实现完成 5c1dd74，744 tests） |
 | A-032 | M7-03 Production Regeneration Planning Contract（生产恢复建议图：根据 Impact Report + Artifact Graph 生成可审查的重新生产步骤计划——不执行/不批准/不修改；Step 来自 Capability Registry 引用既有 run_*；状态 Literal[generated,reviewed,dismissed] 无 approved） | 边界冻结（M7） | 模块管线（production_intelligence）/ UI（Production Overview） | ✅ 已冻结（M7-03 Frozen Contract 2026-08-05；实现完成 06c9d96，757 tests） |
 | A-033 | M7-04 Execution Approval Contract（Production Intelligence 最后一步：将 RegenerationPlan 转换为经过人工授权的 Execution Request，不创造新执行系统；Approval 是治理事件非 Plan 状态；approved_by Literal[user] 禁 ai；Plan stale 校验；ExecutionApproved 事件与 Runtime 事件分离） | 边界冻结（M7） | 模块管线（production_intelligence）/ UI（Production Overview） | ✅ 已冻结（M7-04 Frozen Contract 2026-08-05；实现完成 510e82c，766 tests） |
-| A-034 | M8 Assisted Production Agent Contract（AI 理解生产状态/协助决策准备，不拥有生产权限：Agent 不是 Runtime / AgentResponse 不是事实 / Agent 不创造 Proposal / Agent Memory 禁成为事实存储；NO Apply/Approve/Execute/Modify Artifact；先冻结边界再决定是否引入模型） | 边界冻结（M8） | 模块管线（production_agent 未来）/ UI（Production Assistant 未来） | ✅ 已冻结（M8-00 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
+| A-034 | M8 Assisted Production Agent Contract（AI 理解生产状态/协助决策准备，不拥有生产权限：Agent 不是 Runtime / AgentResponse 不是事实 / Agent 不创造 Proposal / Agent Memory 禁成为事实存储；NO Apply/Approve/Execute/Modify Artifact；先冻结边界再决定是否引入模型） | 边界冻结（M8） | 模块管线（production_agent 未来）/ UI（Production Assistant 未来） | ✅ 已冻结（M8-00 Frozen Contract 2026-08-05；① 条款表述修正 2026-08-05：禁的是绕过 Governance 的 Agent→Runtime→Artifact，非禁止 Agent 参与生产） |
+| A-035 | M8-01 Production Agent Context Layer Contract（Agent 可消费的治理世界视图 + AgentActionProposal 输出：Context 是 Projection 非存储 / 只引用版本不复制事实 / related_capabilities 非 available_actions / Decision Log 只读；AI=受治理约束的 Operator 非只读 Copilot） | 边界冻结（M8） | 模块管线（production_agent）/ UI（Production Assistant） | ✅ 已冻结（M8-01 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
 
 ## 二、审计发现（三文档一致性审计，2026-08-03）
 
@@ -1903,20 +1904,29 @@ GUI: Regeneration Plan 对话框 → [Approve Execution] / [Reject]；
 定位: AI 可以理解生产状态，可以协助用户完成决策准备，但不拥有生产
       权限（AI Observer + AI Analyst + AI Proposal Assistant；
       NO Apply / Approve / Execute / Modify Artifact）。
-核心边界（四条冻结条款）:
-  1. Agent 不是 Runtime——Agent → read（Artifact Graph / Quality
-     Report / Impact Report / Regeneration Plan）→ Human
-     Decision；禁止 Agent → Runtime → Artifact
+核心边界（四条冻结条款，2026-08-05 表述修正）:
+  1. Agent 不能绕过生产治理链直接改变事实状态——修正表述：
+     禁止的是"Agent → Runtime → Artifact"绕过 Governance 的路径，
+     不是禁止 Agent 参与生产。正确模型：
+       Agent → read（Governed World: Graph/Quality/Timeline/Artifact）
+             → propose（治理接口）→ approve → Runtime → execute
+             → Artifact
+     AI 是受治理约束的 Operator（生产指挥层），可调用生产能力、
+     生成内容、提出执行方案、驱动已有生产流程——但不可直接修改
+     Artifact / 直接写 Timeline / 直接改变版本关系 / 伪造 Human
+     Decision / 绕过 Proposal / Approval / Runtime
   2. Agent 输出仍然不是事实——新增 AgentResponse（type:
      explanation | recommendation），不是 Artifact / Signal /
      Proposal / Patch；允许 {"type":"explanation",
      "context":"timeline_v2", "message":"final_artifact stale
      because timeline changed after render"}；禁止
-     {"patch":{"apply":true}}
-  3. Agent 不创造 Proposal——现有链 Quality Signal → Assisted
-     Proposal → Human Review → M5 Correction Proposal 不被 Agent
-     插入；Agent 只 explain / summarize / prepare context；
-     Human creates Proposal（否则 Agent 变成决策源）
+     {"patch":{"apply":true}}（Agent 输出 Proposal 需经治理接口，
+     不直接变成事实）
+  3. Agent 不创造 Proposal（直接注入）——现有链 Quality Signal →
+     Assisted Proposal → Human Review → M5 Correction Proposal
+     不被 Agent 绕过；Agent 可提出方案（AgentActionProposal →
+     Human Review → 治理 Proposal），但必须经过治理层
+     （Agent 不能成为决策源/事实源）
   4. Agent Memory 禁止成为事实存储——不做 agent_memory/
      decisions.json / preferences.json（第二套状态系统）；坚持
      ArtifactStore = Truth / DecisionLog = Governance / Runtime =
@@ -1935,6 +1945,71 @@ GUI: Regeneration Plan 对话框 → [Approve Execution] / [Reject]；
       M8-01~03 可能先确定性模板，模型是未来选择）
 类型: 边界冻结（M8） | 涉及: 模块管线（production_agent 未来）/
       UI（Production Assistant 未来）| 状态: ✅ 已冻结（用户裁决
+      2026-08-05；契约冻结，实现未开始）
+```
+
+**C-062 M8-01 Agent Context Layer Boundary（用户裁决 2026-08-05）**
+
+```
+动机: M8-00（C-061）表述修正后明确：AI 是受治理约束的 Operator
+      （可经治理接口操作生产系统），不是只读 Copilot。M8-01 冻结
+      Agent 可消费的生产上下文边界——Context Layer 让 Agent 获得
+      当前生产状态 / Artifact Graph / Quality Signals / Impact
+      Analysis / Regeneration Plan / Capability Registry，但输出
+      是 AgentActionProposal（经过治理），不是 ArtifactMutation。
+      命名：Production Agent Context Layer（非 Context Assembly /
+      Agent Memory / Context Engine——Context=当前事实快照；
+      Memory 容易演化成第二套状态系统）。
+定位: 将已有 Production Intelligence 数据组织成 Agent 可消费的只读
+      上下文，不产生事实、不缓存决策、不修改生产状态；Agent 动作
+      必须经治理接口（Proposal → Approval → Runtime）。
+核心边界（五条冻结条款）:
+  1. Context 是 Projection，不是存储——允许 ArtifactStore →
+     Context Assembly → AgentContext；禁止 AgentContext →
+     ArtifactStore；agent_context.json 不作为事实来源（Derived
+     Cache，可删重建）
+  2. AgentContext Schema（extra="forbid"）: context_version /
+     workspace_ref / artifacts（版本引用）/ production_state（禁
+     production_health:"bad"——State ≠ Quality，C-052/C-057 延续）
+     / quality_summary / active_impacts / regeneration_plans /
+     recent_decisions / related_capabilities
+  3. Context 只引用版本，不复制事实——禁 timeline:{version,
+     segments:[...]}（Timeline 副本）；用 timeline_ref
+     {artifact, version}——需要详细信息时重新读取 Artifact
+  4. Context 不包含行动权限——禁 available_actions:
+     ["apply_patch","execute_render"]（演化成工具调用权限）；
+     允许 related_capabilities:["render_execution",
+     "final_composition"]（只说明系统存在能力）；Agent 动作经治理
+     接口：AgentActionProposal → Human Review → 治理 Proposal →
+     Approval → Runtime
+  5. Decision Log 只读——recent_decisions 用于解释（"为什么
+     timeline 是 v2？" → decision_log: human correction accepted
+     patch_001）；不允许 create_decision / modify_decision
+Agent 权限矩阵（AI 可 / 不可）:
+  可: 读取项目状态 / 理解用户意图 / 生成生产方案 / 生成内容资产 /
+      调用模型生成素材 / 创建 Proposal（经过治理）/ 提交 Approval
+      请求
+  不可: 直接修改 Artifact / 绕过 Runtime 执行 / 伪造 Human Confirm
+输出: AgentActionProposal（非 ArtifactMutation）——Agent 提出的
+      动作建议必须进入治理链（Human Review → Proposal → Approval
+      → Runtime），不直接变成事实
+实现边界: M8-01 不需要 LLM——Artifact Graph → Context Builder →
+      AgentContext JSON（确定性测试即可）
+API: 允许 GET /agent/context + POST /agent/context/build；
+      禁止 POST /agent/context/apply、/agent/context/update
+GUI: Production Assistant Context Inspector——Current Context
+      （Timeline v2 / Render v1 stale / Final v1 stale / Quality
+      errors / Impact / Plan）——未来 Agent 的"眼睛"
+验收（实现期）:
+  F1 Read Only: 生成 Context 前后 artifact hash unchanged
+  F2 No Duplicate Truth: 删除 Context → Artifact Graph unchanged；
+     重新 build 结果一致
+  F3 Version Reference: timeline v2 → v3，旧 Context 不自动变化；
+     重新 build 才得到新版本
+  F4 No Action Leakage: schema 拒绝 apply:true
+  F5 Deterministic: 相同 Artifact Graph 两次 Context hash 相同
+类型: 边界冻结（M8） | 涉及: 模块管线（production_agent）/ UI
+      （Production Assistant）| 状态: ✅ 已冻结（用户裁决
       2026-08-05；契约冻结，实现未开始）
 ```
 
