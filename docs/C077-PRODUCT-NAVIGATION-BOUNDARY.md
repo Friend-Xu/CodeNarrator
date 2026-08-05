@@ -2,6 +2,7 @@
 
 > 用户裁决 2026-08-05。上游：C-076 Workspace Projection Boundary（Workspace 内部收敛）
 > 本边界解决 C-076 未覆盖的**顶层导航 + Runtime 双轨**问题。
+> 下游：C-078 Beta Product Surface Freeze（Beta 用户表面 + 实施顺序）
 
 ---
 
@@ -110,15 +111,24 @@ CodeNarrator
 | 素材管理 / 删除 | Source 区只有只读投影 | 降级 Developer View（Source 保留投影） |
 | 7 步状态机 | Progress 概念缺失 | 收敛为顶部状态条（边界 2） |
 
-## 五、实施阶段（实施前需用户另行裁决）
+## 五、实施阶段（2026-08-05 用户裁决：按感知优先级，顺序由 C-078 定义）
 
-- **Phase 1 导航收口 + 能力迁移（纯 GUI + 少量 API 补端点，不动旧运行时）**
-  1. 导航收敛：左侧 1 入口，改名 Production Workspace；总览/步骤审阅/场景预览从导航摘除
-  2. Project Progress Summary 状态条（顶部）
-  3. Story 区内部 Tab：Blueprint / Steps / Review（Review = 批准 + 修订流迁移）
-  4. Scenes 区补全 Voice/Visual 选择（迁移 chooseVoice/chooseVisual 能力）
-  5. Production 区补字幕/SRT 查看
-  6. Developer View 扩充：素材/知识事实/决策记录/legacy 状态
+- **Phase 1-A 砍入口（最高优先级，不迁移能力）**
+  1. 左侧导航 4 入口 → Production Workspace（唯一创作入口）+ Settings（占位）；
+     Developer View 保留隐藏入口（"系统内部"按钮）
+  2. 总览 / 步骤审阅 / 场景预览从导航摘除
+  3. **本阶段不迁移任何能力**——避免同时维护新入口 / 旧入口 / 半迁移能力（风险最大）
+- **Phase 1-B Project Progress Summary（顶部状态条）**
+  回答"我的视频生产到哪一步"（Repository ✓ / Story ✓ / Scenes 8/8 /
+  Production v2 / Final Ready）；不是 M1 7 步（素材→知识→大纲→脚本→
+  画面→配音→导出）的恢复
+- **Phase 1-C Story 收口**
+  Story 区内部 Tab：Blueprint（Why/Problem/Solution/Demo）/ Steps / Review
+  （Review = 批准 + 修订流迁移）；不用"步骤审阅"名字——"步骤"是工程语言
+- **Phase 1-D Scenes 产品化**
+  Scene Card 成为核心对象（Chapter / Purpose / Visual / Voice / Status /
+  Timeline，连接 Script IR → Scene IR → Timeline IR）；
+  补全 Voice/Visual 选择迁移；Production 区补字幕/SRT
 - **Phase 2 Legacy 冻结**
   1. 旧工作区目录只读归档；create_project/open_project 标注 legacy
   2. `/api/state`、`/api/material` 等文档标注 legacy；GUI 调用清零

@@ -2548,6 +2548,38 @@ F6 Product Boundary ✅ PASS:
 类型: 边界冻结（Product Navigation Boundary） | 涉及: GUI/App.tsx /
       src/ui/script_api.py / src/ui/server.py / docs | 状态: ✅
       已冻结（用户裁决 2026-08-05）
+```
+
+**C-078 Beta Product Surface Freeze（Beta 产品表面冻结，用户裁决 2026-08-05）**
+
+```
+动机: C-077 解决入口/Runtime 分裂；本冻结解决产品心智模型——
+      系统从"按 M1~M10 演进出的能力集合"变为"用户完成一次技术
+      视频生产任务的唯一工作流"。最大风险不是缺能力，而是能力
+      过多导致产品模糊。非新功能，只确认 Beta 用户看到什么。
+① 冻结 Beta 用户表面（3 块）: Production Workspace（唯一创作
+  入口: Source/Story/Scenes/Production/Assistant）/ Developer
+  View（Debug only，隐藏入口——沿用 C-076 系统内部抽屉）/
+  Settings（导航层入口，内容可先占位）
+② 明确不属于 Beta Surface（仍存在，不暴露）: ❌ Pipeline（总览
+  7 步）/ ❌ Step Workflow（步骤审阅——工程语言）/ ❌ Artifact
+  Graph / ❌ Quality Dashboard / ❌ Agent Context / ❌ MCP Tools
+  ——这些是产品可信度证明层（Developer View 内）或架构内部件
+③ 实施顺序（C-077 Phase 1 微调，按用户感知优先级）:
+  Phase 1-A 砍入口（最高优先级; 导航 4→Production Workspace+
+  Settings; 不迁移任何能力，避免新/旧/半迁移三态并存）→
+  Phase 1-B Project Progress Summary（顶部状态条，回答"视频
+  生产到哪一步": Repository/Story/Scenes 8/8/Production v2/
+  Final Ready; 不是 M1 7 步恢复）→ Phase 1-C Story 收口
+  （Blueprint(Why/Problem/Solution/Demo)/Steps/Review Tab;
+  不用"步骤"工程语言）→ Phase 1-D Scenes 产品化（Scene Card
+  核心对象: Purpose/Visual/Voice/Status/Timeline; 补 Voice/
+  Visual/字幕/SRT 迁移）→ Phase 2 Legacy 冻结 → Phase 3 Demo
+④ Legacy Runtime 处理确认: 不删除、不写 adapter/migration/
+  双写（无用户数据）——Frozen 状态 + 用途=Development
+  compatibility + 未来删除窗口
+类型: 边界冻结（Beta Product Surface） | 涉及: GUI/App.tsx
+      （导航层）| 状态: ✅ 已冻结（用户裁决 2026-08-05）
 
 ## 三、销账规则
 
