@@ -65,7 +65,66 @@ C-078 把 Beta 用户表面压缩到最小可理解集合。
 
 **Phase 2 Legacy 冻结 / Phase 3 Demo 视频重跑**（C-077 不变）
 
-## 五、验证
+## 五、Phase 1-A Implementation Contract（2026-08-05 补充，用户审查通过 2026-08-05）
+
+本契约把 Phase 1-A 从方向级描述冻结为可验收的实施范围。
+**C-078 是 Surface Freeze，不是 Implementation Authorization**——实施前必须按本契约单独授权。
+
+### Scope
+
+**允许：**
+
+- ✅ 导航收口（左侧 4 入口 → Production Workspace + Settings）
+- ✅ 默认入口切换（启动 `/` → Production Workspace，不再落到 overview）
+- ✅ Legacy View 隔离（`LEGACY_VIEWS = ["overview", "review", "scene"]` 过渡标记：
+  存在代码 / 不可导航 / 不可作为默认入口 / 不可产生新数据）
+- ✅ Settings 最小壳（仅 Application / Version / Project Info，
+  **不提供生产配置**——不得长成 配置中心（preset/workspace/model/pipeline））
+
+**禁止：**
+
+- ❌ 删除旧组件
+- ❌ Runtime 修改（旧会话工作区不动）
+- ❌ API 修改（/api/state、/api/tools/*、/api/script/* 均不动）
+- ❌ 数据模型修改
+- ❌ 能力迁移（Voice/Visual/批准/字幕 等留在旧视图，Phase 1-C/D 再做）
+
+### 实施约束（2026-08-05 用户审查补入，不扩大范围）
+
+1. **Navigation Source 单一（A0）**：导航定义只在 App.tsx 一处；
+   Legacy View 不得加入 navigation registry（不得出现第二份导航数组 / sidebarItems）。
+2. **Legacy Runtime Access**：Production Workspace 五区 UI 不得调用
+   `/api/state`、`/api/tools/*`、`/api/material/*`（MCP tools 保留不动，仅 Workspace UI 不调用）；
+   验证 = 浏览器 Network 检查 + GUI source grep。
+   旧视图支撑代码（loadState / SSE / callTool）保留但**按 routing 条件化**
+   ——Legacy View 不可达时不触发，旧 Runtime 不产生新数据（A3）。
+3. **Settings 字段冻结**：只允许 Application / Version / Project Info；
+   禁止 Model / Pipeline / Agent / Runtime / Quality / Generation 字段——
+   Settings 是产品信息，不是生产控制面。
+4. **A4 逐区检查（扩大）**：Source 不跳 Material Manager / Knowledge Runtime；
+   Story 不跳 Step Workflow；Scenes 不跳 Scene Preview Legacy；
+   Production 不跳 Old Export Pipeline；Assistant 不跳 MCP Tool UI。
+
+### Acceptance
+
+| 验收 | 标准 |
+|---|---|
+| **A0 Navigation Ownership** | 导航配置单一来源（App.tsx）；Legacy View 不在 navigation registry |
+| **A1 Navigation** | 用户看到导航只有 Production Workspace / Settings |
+| **A2 Entry** | 启动 `/` 直接进入 Production Workspace |
+| **A3 Legacy Isolation** | overview/review/scene：存在代码、不可导航、不可作为默认入口、不可产生新数据（routing 条件化后 /api/state 等不再被触发） |
+| **A4 Workspace Integrity** | 五区（Source/Story/Scenes/Production/Assistant）无回跳旧 Runtime 入口（含隐藏入口如 Story 区 Request Revision 按钮）；Workspace UI 不调用 legacy API（Network 检查 + grep） |
+| **A5 Build** | `npm run build` 通过 / backend tests 全过 / browser smoke（导航 + 默认入口 + Settings 壳） |
+
+### 提交规范
+
+```
+feat: Phase 1-A Navigation Consolidation
+```
+
+提交前检查：工作树只有 Phase 1-A 代码变更；无 Runtime/API/数据模型文件变化；无 docs 混入（除非测试发现契约需更新）。
+
+## 六、验证
 
 1. Beta 用户表面 = 3 块（Production Workspace / Developer View / Settings）
 2. ❌ 清单（Pipeline/Step Workflow/Artifact Graph/Quality Dashboard/Agent Context/MCP Tools）无用户入口
