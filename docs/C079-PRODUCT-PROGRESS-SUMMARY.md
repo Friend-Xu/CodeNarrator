@@ -101,9 +101,28 @@ type ProductionProgressSummary = {
 | **A3 Version Correctness** | timeline v1 → v2 显示 `Production v2`（不是 "updated"） | 后端测试：timeline 重生成后 projection version==2；浏览器 smoke |
 | **A4 Final Status Correctness** | final_artifact pending 时不显示 Final Ready | 浏览器 smoke（未 compose 前显示 pending） |
 | **A5 UI Boundary** | 状态条只能 view；无 click→execute / regenerate / approve | 代码检查：状态条元素无执行类 onClick |
-| **A6 用户语言验证** | 打开真实 workspace，用户第一眼理解"我的视频已经完成到哪里"（而非"系统运行哪个阶段"） | 浏览器 smoke + 用户确认 |
+| **A6 Fixture Matrix**（2026-08-05 重定义） | 验证状态模型对**不同事实状态**的投影正确性（非某次生成流程的成功性）：Case 1 Empty（input_source=null → 全缺省）/ Case 2 Understanding（normalize done → Repository ✓）/ Case 3 Story（compile_storyboard done + review → Story ✓）/ Case 4 Production（scenes 8/8 + render v1 → Scenes 8/8 · Production v1）/ Case 5 Final stale（done+stale → 不显示 Ready）；+ A3 场景（timeline v2 + render v1 stale → Production v2） | vitest fixture（GUI/progress.test.ts，7 case） |
 
-## 七、实施范围
+## 七、Phase 1-B 完成标准（2026-08-05 冻结）
+
+**必须完成：**
+
+- ✅ Progress Summary Projection API（`scenes: {confirmed, total}` 只读字段）
+- ✅ `deriveProgress` 纯投影函数（GUI/progress.ts，独立可测模块）
+- ✅ 顶部状态条 UI（view only：hover 来源 / click 定位，无执行动作）
+- ✅ Empty / Partial / Complete / Stale fixtures（Fixture Matrix）
+- ✅ 无 runtime 修改 / 无 artifact 修改 / 无创建流程依赖
+
+**不属于 Phase 1-B（禁止混入）：**
+
+- ❌ 创建流程优化
+- ❌ LLM 生成验证
+- ❌ Demo 数据准备
+- ❌ workspace 初始化重构
+
+> 原则（用户裁决）：状态条是现有 Workspace 事实的只读投影；**不得为了让 UI 看起来完整而制造新的 demo 状态**——"为了 Demo 数据调整 projection"正是双 Runtime 并存问题的根源。
+
+## 八、实施范围
 
 **允许修改：**
 
@@ -114,7 +133,7 @@ type ProductionProgressSummary = {
 **禁止修改：** runtime / artifact schema / pipeline / agent / approval / 旧组件删除。
 **Phase 1-B 只解决 Progress Summary**——不得顺手合并 Story/Scenes/Production 其他 UX 调整。
 
-## 八、提交规范
+## 九、提交规范
 
 ```
 feat: Phase 1-B Production Progress Summary
