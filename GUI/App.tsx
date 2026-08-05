@@ -47,6 +47,7 @@ const eventLabels: Record<string, string> = {
   CompositionStarted: '合成开始', CompositionCompleted: '合成完成',
   CorrectionProposed: '修正提案已创建', CorrectionApplied: '修正已应用',
   QualityCollected: '质量信号已采集',
+  ExecutionApproved: '执行已批准', RenderStarted: '渲染开始', RenderCompleted: '渲染完成',
 }
 const decisionActionLabels: Record<string, string> = {
   accepted: '已接受', rejected: '已拒绝', applied: '已应用', skipped: '已跳过',
@@ -160,6 +161,9 @@ const eventIcon: Record<string, ReactNode> = {
   CompositionStarted: <VideoCameraBackRounded />,
   CompositionCompleted: <CheckCircleRounded />,
   QualityCollected: <WarningAmberRounded />,
+  ExecutionApproved: <CheckRounded />,
+  RenderStarted: <VideoCameraBackRounded />,
+  RenderCompleted: <CheckCircleRounded />,
 }
 const impactLabels: Record<string, string> = {
   scene: '画面', audio: '配音', subtitle: '字幕', timeline: '时间线', preview: '预览',
@@ -709,6 +713,28 @@ function ScriptWorkspaceView() {
     } catch { setNotice('后端不可达：计划生成失败') }
     setBusy(null)
   }
+  // M7-04（C-060）：人工授权门——approval 创建 + 批准/拒绝（F3 user only）
+  const decidePlan = async (planId: string, approve: boolean) => {
+    setBusy(approve ? 'approve' : 'reject')
+    try {
+      const c = await fetch(`${BACKEND}/api/script/production/approval`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ plan_id: planId }),
+      })
+      const cj = await c.json()
+      if (!cj.approval_id) { setNotice(cj.error ?? '创建 approval 失败'); setBusy(null); return }
+      const r = await fetch(`${BACKEND}/api/script/production/approval/${cj.approval_id}/${approve ? 'approve' : 'reject'}`, { method: 'POST' })
+      const j = await r.json()
+      if (approve && j.status === 'approved') {
+        setNotice(`Approval Created: ${cj.approval_id} → 已批准并触发既有 runtime（${j.executed.map((e) => e.action).join(' · ')}${j.skipped?.length ? ` · ${j.skipped.length} skipped（unknown capability）` : ''}）`)
+        setPlanReport(null)
+      } else if (!approve && j.status === 'rejected') {
+        setNotice(`Approval Created: ${cj.approval_id} → 已拒绝（不产生任何变更）`)
+        setPlanReport(null)
+      } else setNotice(j.error ?? (approve ? '批准失败' : '拒绝失败'))
+    } catch { setNotice('后端不可达') }
+    setBusy(null); load()
+  }
 
   // Intent Diff：当前预设 vs 候选预设（字段差投影，非第二事实源）
   const diffRows = (() => {
@@ -1203,9 +1229,9 @@ function ScriptWorkspaceView() {
       </DialogContent>
       <DialogActions>
         <Button onClick={() => setPlanReport(null)}>关闭</Button>
-        {/* C-059 ①⑦：执行批准属 M7-04（ExecutionApproval）；这里只是 Request（占位） */}
-        <Button variant="outlined" onClick={() => setNotice('Execution Approval（M7-04）待实现——Plan 不拥有执行权；批准后走既有 run_* 链。')} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>Request Approval</Button>
-        <Button variant="contained" onClick={() => setPlanReport(null)} sx={{ bgcolor: '#626ed1' }}>Export Plan</Button>
+        {/* C-060 ③⑦：Approval 只授权不执行（无 Run Now/Execute/Fix/Apply Repair）；批准后走既有 run_* 链 */}
+        <Button variant="outlined" startIcon={busy === 'reject' ? <CircularProgress size={13} color="inherit" /> : <CloseRounded />} onClick={() => decidePlan(planReport?.plan_id ?? '', false)} disabled={busy !== null} sx={{ borderColor: '#f2d8d8', color: '#c05656' }}>Reject</Button>
+        <Button variant="contained" startIcon={busy === 'approve' ? <CircularProgress size={13} color="inherit" /> : <CheckRounded />} onClick={() => decidePlan(planReport?.plan_id ?? '', true)} disabled={busy !== null} sx={{ bgcolor: '#626ed1' }}>{busy === 'approve' ? '批准中…' : 'Approve Execution'}</Button>
       </DialogActions>
     </Dialog>
 

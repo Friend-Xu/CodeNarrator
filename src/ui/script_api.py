@@ -530,6 +530,67 @@ async def production_plan(body: dict):
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
 
+@router.get("/production/approvals")
+def production_approvals():
+    """M7-04（C-060）：已归档 ExecutionApproval 只读投影。"""
+    from src.modules.production_intelligence import list_approvals
+    return {"approvals": list_approvals(DEFAULT_WS_DIR)}
+
+
+@router.post("/production/approval")
+async def production_approval_create(body: dict):
+    """M7-04（C-060）：plan → pending ExecutionApproval（只授权不执行）。
+
+    F1：创建 approval 不修改任何生产 Artifact（只写
+    runtime/approvals/）。
+    """
+    from src.modules.production_intelligence import create_approval
+    try:
+        plan_id = str(body.get("plan_id", ""))
+        approval = await asyncio.to_thread(create_approval, DEFAULT_WS_DIR,
+                                           plan_id)
+        return approval
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+@router.post("/production/approval/{approval_id}/approve")
+async def production_approval_approve(approval_id: str):
+    """M7-04（C-060）：pending → approved（stale 校验）→ 触发既有 run_*。
+
+    人工授权门（F3 approved_by=user 结构性冻结）；F2 stale plan →
+    reject；F4 复用 run_render_execution/run_final_composition；
+    F5 事件序 ExecutionApproved → RenderStarted → RenderCompleted。
+    """
+    from src.modules.production_intelligence import approve_execution
+    try:
+        result = await asyncio.to_thread(approve_execution, DEFAULT_WS_DIR,
+                                         approval_id)
+        return result
+    except ValueError as e:
+        emit("ErrorOccurred", {"tool": "approval", "error": str(e)})
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        emit("ErrorOccurred", {"tool": "approval", "error": str(e)})
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+@router.post("/production/approval/{approval_id}/reject")
+async def production_approval_reject(approval_id: str):
+    """M7-04（C-060）：pending → rejected（不产生任何变更）。"""
+    from src.modules.production_intelligence import reject_approval
+    try:
+        result = await asyncio.to_thread(reject_approval, DEFAULT_WS_DIR,
+                                         approval_id)
+        return result
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
 @router.post("/correction/reject")
 async def correction_reject(body: dict):
     """M5-04 reject：不产生变更（Proposal 状态 rejected，C-051 ⑤）。"""
