@@ -602,3 +602,42 @@ class TestC085AudioTruth:
         after = {str(f.relative_to(ws)): hashlib.sha256(f.read_bytes()).hexdigest()
                  for f in files}
         assert before == after
+
+
+# ── C-086-B Import Observability：Import Job 阶段投影 ───────────
+
+class TestC086BImportJob:
+    """阶段状态来自真实执行状态（checkpoint stages 派生）——前端不得
+    模拟进度（§7 状态真实性）；映射 normalize→extracting / plan_axes→
+    planning / compile_storyboard→building。"""
+
+    def _job(self, client) -> dict:
+        return client.get("/api/script/workspace").json()["import_job"]
+
+    def test_no_checkpoint_pending(self, client):
+        j = self._job(client)
+        assert j["status"] == "pending"
+        assert j["stage_index"] == 0 and j["stage_total"] == 3
+
+    def test_mid_pipeline_stage_truthful(self, client, tmp_path):
+        # 构造真实中间状态：normalize done、plan_axes 未完成
+        ws = Path(tmp_path / "script_ws")
+        (ws / "runtime").mkdir(parents=True)
+        (ws / "planning").mkdir()
+        from src.utils.file_io import write_json
+        write_json(str(ws / "runtime" / "checkpoint.json"),
+                   {"stages": {"normalize": "done"}})
+        j = self._job(client)
+        assert j["status"] == "planning"
+        assert j["stage_index"] == 2
+        assert j["stage_label"] == "分析章节关系"
+
+    def test_completed(self, client, tmp_path):
+        client.post("/api/script/workspace",
+                    files={"file": ("perm.md", "# 权限模式\n\n六种模式。",
+                                    "text/markdown")},
+                    data={"preset": "technical_explainer"})
+        j = self._job(client)
+        assert j["status"] == "completed"
+        assert j["stage_index"] == 3
+        assert j["stage_label"] == "完成"

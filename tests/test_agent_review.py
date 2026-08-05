@@ -94,6 +94,44 @@ class TestIntentParser:
         assert r.request_type == "context_view"
 
 
+# ── C-086-A Intent Boundary：Mutation 优先路由 + Verb Family ────
+
+class TestIntentMutationPriority:
+    """C-086 验收：自然语言修改请求必须进入修改链路（禁止 summary）。"""
+
+    def test_case_a_simplify_natural(self):
+        r = parse_intent("第三章讲简单一点")
+        assert r.request_type == "modification_request"
+
+    def test_case_b_technical_too_hard(self):
+        r = parse_intent("这里太技术化，换个例子")
+        assert r.request_type == "modification_request"
+
+    def test_simplify_family(self):
+        for m in ("讲简单一点", "讲浅一点", "降低难度", "别这么技术化",
+                  "通俗一点", "直白点说"):
+            assert parse_intent(m).request_type == "modification_request", m
+
+    def test_replace_family(self):
+        for m in ("换个例子", "换个说法", "重新解释一下", "举个例子"):
+            assert parse_intent(m).request_type == "modification_request", m
+
+    def test_adjust_family(self):
+        for m in ("展开一点", "压缩一点", "删除这部分", "调整一下",
+                  "缩短一点"):
+            assert parse_intent(m).request_type == "modification_request", m
+
+    def test_query_not_swallowed(self):
+        assert parse_intent("当前什么状态？").request_type == "context_view"
+        assert parse_intent("为什么需要重新生成？").request_type == "explanation"
+        assert parse_intent("帮我重新生成一下最终视频").request_type == "action_request"
+
+    def test_time_fact_still_yields(self):
+        # M5 Correction 领域独立链——mutation 让位（C-083 语义保持）
+        r = parse_intent("修改字幕时间")
+        assert r.request_type == "summary"
+
+
 # ── F1 Read Only ────────────────────────────────────────────────
 
 class TestF1ReadOnly:

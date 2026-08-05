@@ -38,11 +38,41 @@ def _read(path: Path):
     return read_json(str(path)) if path.exists() else None
 
 
+def _import_job_projection(workspace_dir: str) -> dict:
+    """C-086-B：Import Job 可观察性——阶段状态来自真实执行状态
+    （checkpoint stages 派生），前端不得模拟进度（§7 状态真实性）。
+
+    用户语言阶段（契约 §3）：pending → extracting → structuring →
+    planning → building → completed；现有管线三阶段映射：
+    normalize → extracting（提取项目信息）、plan_axes → planning
+    （分析章节关系）、compile_storyboard → building（构建故事蓝图）。
+    """
+    ws = Path(workspace_dir)
+    cp = _read(ws / "runtime" / "checkpoint.json")
+    if not cp:
+        return {"status": "pending", "stage_index": 0, "stage_total": 3,
+                "stage_label": "准备分析"}
+    order = [("normalize", "extracting", "提取项目信息"),
+             ("plan_axes", "planning", "分析章节关系"),
+             ("compile_storyboard", "building", "构建故事蓝图")]
+    stages = cp.get("stages", {})
+    done = 0
+    for key, status, label in order:
+        if stages.get(key) == "done":
+            done += 1
+            continue
+        return {"status": status, "stage_index": done + 1,
+                "stage_total": len(order), "stage_label": label}
+    return {"status": "completed", "stage_index": len(order),
+            "stage_total": len(order), "stage_label": "完成"}
+
+
 def _projection() -> dict:
     """Runtime → UI 投影（只读派生，对齐 UI-Interaction 投影原则）。"""
     ws = Path(DEFAULT_WS_DIR)
     if not (ws / "runtime" / "checkpoint.json").exists():
-        return {"exists": False, "workspace_dir": str(ws)}
+        return {"exists": False, "workspace_dir": str(ws),
+                "import_job": _import_job_projection(str(ws))}
 
     ir = _read(ws / "planning" / "project_ir.json")
     review = []
@@ -84,6 +114,8 @@ def _projection() -> dict:
     return {
         "exists": True,
         "workspace_dir": str(ws),
+        # C-086-B：Import Job 阶段（真实执行状态派生，非前端模拟）
+        "import_job": _import_job_projection(str(ws)),
         "preset": _read(ws / "config" / "preset.json"),
         "generation_context": _read(ws / "runtime" / "generation_context.json"),
         "checkpoint": _read(ws / "runtime" / "checkpoint.json"),

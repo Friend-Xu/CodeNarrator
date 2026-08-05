@@ -599,10 +599,23 @@ function ScriptWorkspaceView() {
   const [sourceFile, setSourceFile] = useState<File | null>(null)
   const [repoUrl, setRepoUrl] = useState('')
   const [createPreset, setCreatePreset] = useState('')
+  // C-086-B：Import Job 可观察性——阶段来自真实执行状态（后端派生），
+  // 前端只轮询展示；已耗时前端本地计时（从提交时刻起）
+  const [job, setJob] = useState<{ status: string; stage_index: number; stage_total: number; stage_label: string } | null>(null)
+  const [jobStartAt, setJobStartAt] = useState<number | null>(null)
+  const [jobTick, setJobTick] = useState(0)
+  const jobTimer = useRef<ReturnType<typeof setInterval> | null>(null)
+  const jobPoll = useRef<ReturnType<typeof setInterval> | null>(null)
   const [changeOpen, setChangeOpen] = useState(false)
   const [candidate, setCandidate] = useState<ScriptPreset | null>(null)
   const [handoffOpen, setHandoffOpen] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
+  // C-086-B：Import Job 已耗时（前端本地计时；jobTick 驱动秒级刷新）
+  const fmtJobElapsed = (start: number | null) => {
+    if (!start) return '00:00'
+    const s = Math.floor((Date.now() - start) / 1000)
+    return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
+  }
   // M5-04（C-051）：Correction Session = 前端 draft state（未确认不成为系统事实）
   const [corrOpen, setCorrOpen] = useState(false)
   const [corrType, setCorrType] = useState<CorrectionView['patch_type']>('subtitle_shift')
@@ -651,16 +664,31 @@ function ScriptWorkspaceView() {
   const createWs = async () => {
     if (!sourceFile && !repoUrl.trim()) return
     setBusy('create')
+    setJob(null)
+    setJobStartAt(Date.now())
+    setJobTick(0)
     const fd = new FormData()
     if (sourceFile) fd.append('file', sourceFile)
     if (repoUrl.trim()) fd.append('repo_url', repoUrl.trim())
     if (createPreset) fd.append('preset', createPreset)
+    // C-086-B：轮询 import_job（阶段来自后端 checkpoint 派生——不模拟进度）
+    jobPoll.current = setInterval(async () => {
+      try {
+        const r = await fetch(`${BACKEND}/api/script/workspace`)
+        const j = await r.json()
+        if (j.import_job) setJob(j.import_job)
+      } catch { /* 轮询失败忽略 */ }
+    }, 3000)
+    jobTimer.current = setInterval(() => setJobTick((t) => t + 1), 1000)
     try {
       const r = await fetch(`${BACKEND}/api/script/workspace`, { method: 'POST', body: fd })
       const j = await r.json()
       if (j.exists) { setCreateOpen(false); setSourceFile(null); setCreatePreset('') }
       else setNotice(j.error ?? '创建工作区失败')
     } catch { setNotice('后端不可达：创建工作区失败') }
+    if (jobPoll.current) clearInterval(jobPoll.current)
+    if (jobTimer.current) clearInterval(jobTimer.current)
+    setJob(null); setJobStartAt(null)
     setBusy(null); load()
   }
 
@@ -1035,7 +1063,7 @@ function ScriptWorkspaceView() {
 
     {!proj?.exists && <Paper variant="outlined" sx={{ p: 3, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.65)' }}>
       <Typography sx={{ fontWeight: 800 }}>尚未创建剧本工作区</Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mt: .6, lineHeight: 1.7 }}>上传素材并选择创作方向预设（CreativePreset），系统将运行 normalize → plan_axes → compile_storyboard 全链（LLM 约 10~30 秒）。</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: .6, lineHeight: 1.7 }}>上传素材并选择创作方向预设（CreativePreset），系统将运行 normalize → plan_axes → compile_storyboard 全链。</Typography>
     </Paper>}
 
     {proj?.exists && <>
@@ -1539,10 +1567,24 @@ function ScriptWorkspaceView() {
           {presets.map((p) => <Chip key={p.preset_id} label={p.display.name} onClick={() => setCreatePreset(p.preset_id)} color={createPreset === p.preset_id ? 'primary' : 'default'} sx={{ fontWeight: 700 }} />)}
           {presets.length === 0 && <Typography variant="caption" color="text.secondary">（加载中…）</Typography>}
         </Stack>
+        {/* C-086-B：Import Job 阶段可观察性——阶段来自真实执行状态（后端
+            派生），前端不模拟进度；已耗时前端本地计时（提交时刻起） */}
+        {busy === 'create' && (
+          <Paper variant="outlined" sx={{ mt: 2, p: 1.6, borderRadius: 2.5, borderColor: '#dfe2f2', bgcolor: '#fafbff' }}>
+            <Stack spacing={.6}>
+              <Typography variant="body2" sx={{ fontWeight: 700, color: '#4e5ac3' }}>正在分析，耗时取决于内容规模和模型响应。</Typography>
+              {job && job.stage_total > 0 && (
+                <Typography variant="caption" color="text.secondary">
+                  阶段 {job.stage_index}/{job.stage_total} · {job.stage_label} · 已运行 {fmtJobElapsed(jobStartAt)}
+                </Typography>
+              )}
+            </Stack>
+          </Paper>
+        )}
       </DialogContent>
       <DialogActions>
         <Button onClick={() => { setCreateOpen(false); setSourceFile(null); setRepoUrl(''); setCreatePreset('') }} disabled={busy !== null}>取消</Button>
-        <Button variant="contained" startIcon={busy === 'create' ? <CircularProgress size={14} color="inherit" /> : <PlayArrowRounded />} onClick={createWs} disabled={busy !== null || (!sourceFile && !repoUrl.trim())} sx={{ bgcolor: '#626ed1' }}>{busy === 'create' ? '生成中（LLM 约 10~30 秒）…' : '创建并生成'}</Button>
+        <Button variant="contained" startIcon={busy === 'create' ? <CircularProgress size={14} color="inherit" /> : <PlayArrowRounded />} onClick={createWs} disabled={busy !== null || (!sourceFile && !repoUrl.trim())} sx={{ bgcolor: '#626ed1' }}>{busy === 'create' ? '生成中…' : '创建并生成'}</Button>
       </DialogActions>
     </Dialog>
     <input ref={fileRef} type="file" style={{ display: 'none' }} onChange={(event) => { setSourceFile(event.target.files?.[0] ?? null); event.target.value = '' }} />
