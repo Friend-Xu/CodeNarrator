@@ -238,6 +238,115 @@ async def compose_final():
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
 
+@router.post("/production/generate")
+async def generate_production_chain():
+    """媒体生产链执行入口（C-076 Phase 7 铺平：GUI 走完 audio→timeline→render）。
+
+    checkpoint 语义（done skip / failed 重试）由各 run_* 内置——
+    全链调用安全；Final Composition 单独由 /compose 触发。
+    """
+    from src.ui.events import emit
+    ws = _ws()
+    steps = ["audio", "timeline", "render_execution"]
+    executed, skipped = [], []
+    try:
+        for step in steps:
+            emit("RenderStarted", {"action": f"run_{step}"})
+            if step == "audio":
+                result = await asyncio.to_thread(ws.run_audio)
+            elif step == "timeline":
+                result = await asyncio.to_thread(ws.run_timeline)
+            else:
+                result = await asyncio.to_thread(ws.run_render_execution)
+            emit("RenderCompleted", {"action": f"run_{step}"})
+            if result.get("skipped"):
+                skipped.append(step)
+            else:
+                executed.append(step)
+        return _projection() | {"chain_result": {
+            "executed": executed, "skipped": skipped}}
+    except ValueError as e:
+        emit("ErrorOccurred", {"tool": "production_generate", "error": str(e)})
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        emit("ErrorOccurred", {"tool": "production_generate", "error": str(e)})
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+@router.post("/scenes/propose")
+async def propose_scenes():
+    """scene_plan 全部未确认 steps → Scene Proposals（C-042 Handoff）。
+
+    确定性映射（system_default，无 LLM）；不落 scene 资产——
+    Human accept 才写（C-027）。已确认的 step skip。
+    """
+    try:
+        from src.models.creative_preset import CreativePreset
+        from src.services.proposal import ProposalService
+        from src.services.scene_handoff import \
+            propose_scene_from_plan as handoff
+        from src.utils.file_io import read_json
+        ws = Path(DEFAULT_WS_DIR)
+        plan = read_json(str(ws / "scenes" / "scene_plan.json"))
+        preset = None
+        preset_path = ws / "config" / "preset.json"
+        if preset_path.exists():
+            preset = CreativePreset.model_validate(
+                read_json(str(preset_path)))
+        store = ArtifactStore(DEFAULT_WS_DIR)
+        svc = ProposalService(DEFAULT_WS_DIR)
+        created, skipped = [], []
+        for ch in plan.get("chapters", []):
+            for s in ch.get("steps", []):
+                step_id = s["step_id"]
+                if store.read(f"scene_{step_id}"):
+                    skipped.append(step_id)
+                    continue
+                r = handoff(store, step_id, preset=preset)
+                svc.create({"proposal_id": r["proposal_id"],
+                            "type": "creation",
+                            "target": {"artifact_id": "scene",
+                                       "step_id": step_id},
+                            "change_summary": f"Scene {step_id} handoff"
+                                              f"（{r['payload']['scene']['type']}）",
+                            "impact_set": ["scene", "render_manifest"],
+                            "payload": r["payload"],
+                            "decision_origin": "system_default"})
+                created.append(step_id)
+        return _projection() | {"scene_handoff": {
+            "created": created, "skipped": skipped}}
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+@router.post("/scenes/{proposal_id}/accept")
+async def accept_scene(proposal_id: str):
+    """Human Decision：接受 Scene Proposal → scene 资产（先 apply 后 transition）。"""
+    try:
+        from src.services.proposal import ProposalService
+        from src.services.scene_plan import apply_scene
+        store = ArtifactStore(DEFAULT_WS_DIR)
+        svc = ProposalService(DEFAULT_WS_DIR)
+        prop = svc.get(proposal_id)
+        if prop["type"] != "creation" or prop["target"].get("artifact_id") != "scene":
+            raise ValueError(f"非 scene 提案: {proposal_id}")
+        if prop["status"] == "accepted":
+            raise ValueError(f"提案已应用: {proposal_id}")
+        version = apply_scene(store, prop["payload"]["scene"], proposal_id)
+        svc.transition(proposal_id, "accepted")
+        asset_id = (f"scene_{prop['payload'].get('scene_id')}"
+                    if prop["payload"].get("scene_id") else "scene")
+        return _projection() | {"scene_accept": {
+            "proposal_id": proposal_id, "artifact_id": asset_id,
+            "version": version}}
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
 @router.post("/open-folder")
 async def open_folder():
     """打开最终产物目录（Final Output Card 的 [Open Folder]，本地桌面动作）。"""

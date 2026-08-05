@@ -157,6 +157,47 @@ def test_repo_url_fetch_failure_rejected(client, monkeypatch):
     assert "error" in r.json()
 
 
+# ── C-076 Phase 7 铺平：Scene Handoff 桥接 + 媒体生产链执行 ───────
+
+def test_scene_handoff_propose_accept(client):
+    """scene_plan → Proposal → Accept → scene 资产注册（C-042）。"""
+    client.post("/api/script/workspace",
+                files={"file": ("perm.md", "# 权限模式\n\n六种模式。", "text/markdown")},
+                data={"preset": "documentary_story@1"})
+    r = client.post("/api/script/scenes/propose")
+    assert r.status_code == 200
+    handoff = r.json()["scene_handoff"]
+    assert len(handoff["created"]) >= 1
+    step_id = handoff["created"][0]
+    acc = client.post(f"/api/script/scenes/cr_scene_{step_id}/accept")
+    assert acc.status_code == 200
+    a = acc.json()["scene_accept"]
+    assert a["artifact_id"] == f"scene_{step_id}"
+    # 幂等：已确认 step 再 propose → skipped
+    r2 = client.post("/api/script/scenes/propose")
+    assert step_id in r2.json()["scene_handoff"]["skipped"]
+
+
+def test_production_generate_chain(client):
+    """创建 → propose → accept → Run Production Chain：audio→timeline→render。"""
+    client.post("/api/script/workspace",
+                files={"file": ("perm.md", "# 权限模式\n\n六种模式。", "text/markdown")},
+                data={"preset": "documentary_story@1"})
+    handoff = client.post("/api/script/scenes/propose").json()["scene_handoff"]
+    for step_id in handoff["created"]:
+        assert client.post(f"/api/script/scenes/cr_scene_{step_id}/accept").status_code == 200
+    r = client.post("/api/script/production/generate")
+    assert r.status_code == 200
+    p = r.json()
+    assert p["exists"] is True
+    assert p["chain_result"]["executed"] == \
+        ["audio", "timeline", "render_execution"]
+    # 链上产物已注册
+    assert p["production"]["audio"]["done"] is True
+    assert p["production"]["timeline"]["done"] is True
+    assert p["production"]["render"]["done"] is True
+
+
 # ── M4-06B（C-047）：Final Artifact GUI Projection ────────────────────
 
 def _build_production_chain(client, tmp_path):

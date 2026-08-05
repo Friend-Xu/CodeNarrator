@@ -610,6 +610,41 @@ function ScriptWorkspaceView() {
     } catch { setNotice('后端不可达：合成失败') }
     setBusy(null); load()
   }
+  // C-076 Phase 7 铺平：媒体生产链执行（audio → timeline → render；checkpoint done skip）
+  const genChain = async () => {
+    setBusy('genChain')
+    try {
+      const r = await fetch(`${BACKEND}/api/script/production/generate`, { method: 'POST' })
+      const j = await r.json()
+      if (j.exists) setNotice(`生产链已生成（${j.chain_result?.executed?.join(' → ') || 'done skip'}）——下一步：生成最终视频`)
+      else setNotice(j.error ?? '生产链生成失败')
+    } catch { setNotice('后端不可达：生产链生成失败') }
+    setBusy(null); load()
+  }
+  // C-042 Handoff 桥接（Phase 7 铺平）：scene_plan → Scene Proposal → Human Accept
+  const [sceneProps, setSceneProps] = useState<{ proposal_id: string; step_id: string }[] | null>(null)
+  const genSceneProposals = async () => {
+    setBusy('sceneProp')
+    try {
+      const r = await fetch(`${BACKEND}/api/script/scenes/propose`, { method: 'POST' })
+      const j = await r.json()
+      if (j.scene_handoff) {
+        setSceneProps(j.scene_handoff.created.map((id: string) => ({ proposal_id: `cr_scene_${id}`, step_id: id })))
+        setNotice(`Scene Proposals 已创建：${j.scene_handoff.created.length} 个待确认（${j.scene_handoff.skipped.length} 个已确认）`)
+      } else setNotice(j.error ?? 'Scene Proposal 失败')
+    } catch { setNotice('后端不可达：Scene Proposal 失败') }
+    setBusy(null); load()
+  }
+  const acceptSceneProp = async (proposalId: string, stepId: string) => {
+    setBusy('sceneAcc')
+    try {
+      const r = await fetch(`${BACKEND}/api/script/scenes/${proposalId}/accept`, { method: 'POST' })
+      const j = await r.json()
+      if (j.scene_accept) setNotice(`${stepId} 已确认（scene 资产 v${j.scene_accept.version}）——可运行生产链`)
+      else setNotice(j.error ?? '确认失败')
+    } catch { setNotice('后端不可达：确认失败') }
+    setBusy(null); load()
+  }
   const openFinalFolder = async () => {
     try {
       const r = await fetch(`${BACKEND}/api/script/open-folder`, { method: 'POST' })
@@ -933,12 +968,22 @@ function ScriptWorkspaceView() {
               </Paper>)}</Stack>}
           </Paper>
 
-          {/* Scenes（原 ⑤ Scene Handoff → Scene 卡，C-076：Scene Card 产品化） */}
+          {/* Scenes（原 ⑤ Scene Handoff → Scene 卡，C-076：Scene Card 产品化 + C-042 桥接） */}
           <Paper variant="outlined" sx={{ p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
             <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.2 }}>
-              <Box><Typography sx={{ fontWeight: 800 }}>Scenes</Typography><Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>场景卡（Visual / Voice / Status）——进入 C-031 Scene Proposal（M3 决策链）。</Typography></Box>
-              <Button size="small" variant="contained" startIcon={<VideoCameraBackRounded />} onClick={() => setHandoffOpen(true)} disabled={busy !== null || !allDone} sx={{ bgcolor: '#626ed1' }}>Generate Scene Proposal</Button>
+              <Box><Typography sx={{ fontWeight: 800 }}>Scenes</Typography><Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>场景卡（Visual / Voice / Status）——Proposal 确认后才进入生产链（C-042）。</Typography></Box>
+              <Button size="small" variant="contained" startIcon={busy === 'sceneProp' ? <CircularProgress size={13} color="inherit" /> : <VideoCameraBackRounded />} onClick={genSceneProposals} disabled={busy !== null || !allDone} sx={{ bgcolor: '#626ed1' }}>{busy === 'sceneProp' ? '生成中…' : 'Generate Scene Proposal'}</Button>
             </Stack>
+            {sceneProps && sceneProps.length > 0 && <Stack spacing={.8} sx={{ mb: 1.2 }}>
+              {sceneProps.map((p) => (
+                <Paper key={p.proposal_id} variant="outlined" sx={{ px: 1.4, py: 1, borderRadius: 2.5, borderColor: '#f7dfac', bgcolor: '#fffaf0', display: 'flex', alignItems: 'center', gap: 1.2 }}>
+                  <Chip size="small" label="待确认" sx={{ bgcolor: '#fff7e8', color: '#b56b11', fontWeight: 700, fontSize: 10 }} />
+                  <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#3f4659' }}>{p.step_id}</Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto' }}>scene 资产待创建</Typography>
+                  <Button size="small" variant="contained" startIcon={busy === 'sceneAcc' ? <CircularProgress size={12} color="inherit" /> : <CheckRounded />} onClick={() => acceptSceneProp(p.proposal_id, p.step_id)} disabled={busy !== null} sx={{ bgcolor: '#16845b', fontSize: 11.5 }}>Accept</Button>
+                </Paper>
+              ))}
+            </Stack>}
             {proj.scene_plan ? <Stack spacing={1.1}>{proj.scene_plan.chapters.map((ch) => (
               <Box key={ch.chapter_id}>
                 <Typography sx={{ fontSize: 12.5, fontWeight: 800, color: '#5264c8', mb: .5 }}>{ch.chapter_id} · {ch.theme}</Typography>
@@ -963,6 +1008,7 @@ function ScriptWorkspaceView() {
             <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.2 }}>
               <Box><Typography sx={{ fontWeight: 800 }}>Media Production</Typography>
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>audio → timeline → render → final——状态来自 Artifact 版本边（只读投影，GUI 不重新计算事实）。</Typography></Box>
+              <Button size="small" variant="outlined" startIcon={busy === 'genChain' ? <CircularProgress size={12} color="inherit" /> : <PlayArrowRounded />} onClick={genChain} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>{busy === 'genChain' ? '生成中…' : 'Run Production Chain'}</Button>
             </Stack>
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
               {PROD_STAGES.map((s) => {
