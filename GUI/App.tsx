@@ -422,6 +422,18 @@ const PROD_STAGES: { key: 'audio' | 'timeline' | 'render' | 'final'; label: stri
 ]
 const plabel = (field: string, value: string | boolean) => SCRIPT_LABELS[field]?.[String(value)] ?? String(value)
 
+// Beta Polish：修改操作 / 失效产物 → 产品语言（不暴露内部 operation / artifact id）
+const OP_LABELS: Record<string, string> = {
+  simplify_narrative: '简化讲解', shorten: '缩短', expand: '展开',
+  remove: '删除', rewrite: '改写',
+}
+const opLabel = (op: string) => OP_LABELS[op] ?? op
+const ARTIFACT_LABELS: Record<string, string> = {
+  audio_manifest: '配音', timeline: '时间线', render_execution: '章节渲染',
+  final_artifact: '出片', scene: '场景',
+}
+const artLabel = (aid: string) => ARTIFACT_LABELS[aid] ?? aid
+
 // M5-04（C-051）：Correction Review——人类可读类型映射（不暴露 patch_type 术语）
 const CORR_TYPES: { key: 'subtitle_shift' | 'scene_duration_adjustment' | 'audio_boundary_alignment'; label: string; desc: string }[] = [
   { key: 'subtitle_shift', label: '字幕偏移', desc: '整句字幕平移（时长不变）' },
@@ -555,8 +567,8 @@ type ScriptProj = {
 // C-079（Phase 1-B）：顶部状态条——当前生产状态摘要（view only：hover 看来源 / click 定位；无执行动作）
 function ProgressStrip({ summary }: { summary: ProductionProgressSummary }) {
   const items: { key: string; label: string; value: string; ready: boolean; note: string }[] = [
-    { key: 'repository', label: 'Repository', value: summary.repository.ready ? '✓' : '—', ready: summary.repository.ready, note: '项目已被理解（输入源 + normalize done）' },
-    { key: 'story', label: 'Story', value: summary.story.ready ? '✓' : '—', ready: summary.story.ready, note: 'Story Blueprint 已进入可生产状态（compile_storyboard done）' },
+    { key: 'repository', label: 'Repository', value: summary.repository.ready ? '✓' : '—', ready: summary.repository.ready, note: '项目已被理解（输入源 + 内容提取完成）' },
+    { key: 'story', label: 'Story', value: summary.story.ready ? '✓' : '—', ready: summary.story.ready, note: '故事蓝图已进入可生产状态（构建完成）' },
     { key: 'scenes', label: 'Scenes', value: `${summary.scenes.confirmed}/${summary.scenes.total}`, ready: summary.scenes.total > 0 && summary.scenes.confirmed === summary.scenes.total, note: '已确认场景 / 场景总数（Proposal 确认后进入生产链）' },
     { key: 'production', label: 'Production', value: summary.production.version ?? '—', ready: !!summary.production.version, note: '生产链版本（render 优先，timeline fallback）' },
     { key: 'final', label: 'Final', value: summary.final.ready ? '✓' : '—', ready: summary.final.ready, note: '最终产物（final_artifact 资产状态，非文件存在）' },
@@ -724,7 +736,7 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
     try {
       const r = await fetch(`${BACKEND}/api/script/compose`, { method: 'POST' })
       const j = await r.json()
-      if (j.exists) setNotice('最终视频已生成（final_artifact 已注册）')
+      if (j.exists) setNotice('最终视频已生成。')
       else setNotice(j.error ?? '合成失败')
     } catch { setNotice('后端不可达：合成失败') }
     setBusy(null); load()
@@ -959,7 +971,7 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
     try {
       const ir = await fetch(`${BACKEND}/api/script/production/impact`)
       const reports = (await ir.json()).reports
-      if (!reports?.length) { setNotice('先执行影响分析（View Impact）——Plan 输入引用 Impact Report（C-059 ③）。'); setBusy(null); return }
+      if (!reports?.length) { setNotice('先执行影响分析（View Impact）——计划引用最近一次影响报告。'); setBusy(null); return }
       const ref = reports[reports.length - 1].report_id
       const r = await fetch(`${BACKEND}/api/script/production/plan`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1061,22 +1073,16 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
     return rows
   })()
 
-  const stageLabels: Record<string, string> = { normalize: '归一化', plan_axes: '三轴规划', compile_storyboard: '分镜编译', audio_generate: '音频生成', timeline_assembly: '时间线组装', render_execution: '章节渲染', composition: '合成' }
-  const stageState = (st: string | Record<string, string>): 'done' | 'running' => {
-    if (st === 'done') return 'done'
-    if (typeof st === 'object') return Object.values(st).every((v) => v === 'done') ? 'done' : 'running'
-    return 'running'
-  }
   const allDone = proj?.checkpoint && ['normalize', 'plan_axes', 'compile_storyboard'].every((s) => proj.checkpoint?.stages[s] === 'done')
 
   return <Box>
-    <SectionHeading eyebrow="A-012 · Script Domain" title="Production Workspace" detail="Production Cockpit——从项目到视频的生产驾驶舱（Source / Story / Production + Assistant）" action={<Stack direction="row" spacing={1}>{proj?.exists ? <><Button variant="outlined" onClick={resume} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>{busy === 'resume' ? '恢复中…' : '恢复'}</Button><Button variant="outlined" onClick={openChange} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>更换预设</Button><Button variant="outlined" startIcon={<SmartToyRounded />} onClick={() => setDevOpen(true)} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>系统内部</Button></> : <Button variant="contained" onClick={() => setCreateOpen(true)} startIcon={<AddPhotoAlternateRounded />} disabled={busy !== null} sx={{ bgcolor: '#626ed1' }}>创建工作区</Button>}</Stack>} />
+    <SectionHeading eyebrow="Production Workspace · 创作驾驶舱" title="Production Workspace" detail="Production Cockpit——从项目到视频的生产驾驶舱（Source / Story / Production + Assistant）" action={<Stack direction="row" spacing={1}>{proj?.exists ? <><Button variant="outlined" onClick={resume} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>{busy === 'resume' ? '恢复中…' : '恢复'}</Button><Button variant="outlined" onClick={openChange} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>更换预设</Button><Button variant="outlined" startIcon={<SmartToyRounded />} onClick={() => setDevOpen(true)} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>系统内部</Button></> : <Button variant="contained" onClick={() => setCreateOpen(true)} startIcon={<AddPhotoAlternateRounded />} disabled={busy !== null} sx={{ bgcolor: '#626ed1' }}>创建工作区</Button>}</Stack>} />
     {notice && <Alert icon={<WarningAmberRounded fontSize="small" />} severity="info" onClose={() => setNotice(null)} sx={{ mb: 2, borderRadius: 2.5 }}>{notice}</Alert>}
     {proj?.exists && <ProgressStrip summary={deriveProgress(proj)} />}
 
     {!proj?.exists && <Paper variant="outlined" sx={{ p: 3, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.65)' }}>
       <Typography sx={{ fontWeight: 800 }}>尚未创建剧本工作区</Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mt: .6, lineHeight: 1.7 }}>上传素材并选择创作方向预设（CreativePreset），系统将运行 normalize → plan_axes → compile_storyboard 全链。</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: .6, lineHeight: 1.7 }}>上传素材并选择创作方向预设，系统将自动完成：提取项目信息 → 分析章节关系 → 构建故事蓝图。</Typography>
     </Paper>}
 
     {proj?.exists && <>
@@ -1087,7 +1093,7 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
         <Box id="ws-repository" sx={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
           <Paper variant="outlined" sx={{ p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
             <Typography sx={{ fontWeight: 800 }}>Source</Typography>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3, mb: 1.2 }}>输入源 · AI 理解的项目（M1 投影）</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3, mb: 1.2 }}>输入源 · AI 理解的项目（只读）</Typography>
             <Paper variant="outlined" sx={{ px: 1.6, py: 1.4, borderRadius: 2.5, borderColor: '#e9ebf2', bgcolor: '#fafbfe' }}>
               <Typography sx={{ fontSize: 13, fontWeight: 800, color: '#3f4659', wordBreak: 'break-all' }}>{proj.generation_context?.input_source ?? '—'}</Typography>
               <Stack direction="row" spacing={.8} sx={{ mt: .8 }} flexWrap="wrap" useFlexGap>
@@ -1095,7 +1101,7 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
                 {proj.generation_context?.preset?.id && <Chip size="small" label={`${proj.generation_context.preset.id}@${proj.generation_context.preset.version ?? '—'}`} sx={{ bgcolor: '#eef0ff', color: '#5264c8', fontWeight: 700, fontSize: 10 }} />}
               </Stack>
             </Paper>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>意图事实：runtime/generation_context.json（A-011 运行态，只读投影）</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>意图事实：运行配置（只读投影）</Typography>
           </Paper>
 
           {/* 创作方向（Preset 参数投影，原 ②） */}
@@ -1107,7 +1113,7 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
               </Stack>
               <Button size="small" variant="outlined" onClick={openChange} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1', fontSize: 11.5 }}>Change Preset</Button>
             </Stack>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.2 }}>卡面文字全部由参数投影——文案派生，无独立描述字段（C-039 §7）。</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.2 }}>卡片内容随创作方向自动派生——无需单独维护文案。</Typography>
             <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: .8 }}>
               {SCRIPT_GROUPS.map(([field, label]) => {
                 const value = (proj.preset as unknown as Record<string, Record<string, string | boolean>> | null)
@@ -1124,8 +1130,8 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
           {/* Story Blueprint（原 ③ 脚本审阅，C-076：Story 不叫 Script） */}
           <Paper variant="outlined" sx={{ p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
             <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.2 }}>
-              <Box><Typography sx={{ fontWeight: 800 }}>Story Blueprint</Typography><Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>章节结构（hook → 口播 → 画面）——只读投影，修改必须走 Proposal（M3 冻结）。</Typography></Box>
-              <Tooltip title="修订经 Proposal 链路（A-007 / C-031）"><Button size="small" variant="outlined" startIcon={<EditNoteRounded />} onClick={() => setNotice('修订请求经 Proposal 链路（A-007）：在 Story 提出修改意图，经候选生成与确认后落为版本。')} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>Request Revision</Button></Tooltip>
+              <Box><Typography sx={{ fontWeight: 800 }}>Story Blueprint</Typography><Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>章节结构（开场钩子 → 口播 → 画面）——只读视图，修改请走修订提案。</Typography></Box>
+              <Tooltip title="修订经提案链路：意图 → 候选 → 确认 → 版本"><Button size="small" variant="outlined" startIcon={<EditNoteRounded />} onClick={() => setNotice('修订请求经提案链路：在故事蓝图提出修改意图，经候选生成与确认后落为版本。')} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>Request Revision</Button></Tooltip>
             </Stack>
             {(proj.review ?? []).length === 0 ? <Typography variant="body2" color="text.secondary">尚无章节——创建工作区后此处投影章节、钩子与口播。</Typography>
               : <Stack spacing={1.6}>{proj.review.map((ch) => <Paper key={ch.chapter_id} variant="outlined" sx={{ p: 1.6, borderRadius: 2.5, borderColor: '#e9ebf2' }}>
@@ -1142,7 +1148,7 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
           {/* Intent Check（原 ④） */}
           <Paper variant="outlined" sx={{ p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
             <Typography sx={{ fontWeight: 800 }}>Intent Check</Typography>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.2 }}>意图 vs 产出的规则冲突（C-033：无评分，仅规则检查）。</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.2 }}>意图与产出的规则冲突——仅规则检查，不评分。</Typography>
             {(proj.consistency ?? []).length === 0 ? <Typography variant="body2" color="text.secondary">无冲突——生成与创作意图一致。</Typography>
               : <Stack spacing={1}>{proj.consistency.map((f, i) => <Paper key={i} variant="outlined" sx={{ p: 1.4, borderRadius: 2.5, borderColor: '#f7dfac', bgcolor: '#fffaf0' }}>
                 <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={1}>
@@ -1155,7 +1161,7 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
           {/* Scenes（原 ⑤ Scene Handoff → Scene 卡，C-076：Scene Card 产品化 + C-042 桥接） */}
           <Paper id="ws-scenes" variant="outlined" sx={{ p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
             <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.2 }}>
-              <Box><Typography sx={{ fontWeight: 800 }}>Scenes</Typography><Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>场景卡（Visual / Voice / Status）——Proposal 确认后才进入生产链（C-042）。</Typography></Box>
+              <Box><Typography sx={{ fontWeight: 800 }}>Scenes</Typography><Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>场景卡（视觉 / 配音 / 状态）——提案确认后才进入生产链。</Typography></Box>
               <Button size="small" variant="contained" startIcon={busy === 'sceneProp' ? <CircularProgress size={13} color="inherit" /> : <VideoCameraBackRounded />} onClick={genSceneProposals} disabled={busy !== null || !allDone} sx={{ bgcolor: '#626ed1' }}>{busy === 'sceneProp' ? '生成中…' : 'Generate Scene Proposal'}</Button>
             </Stack>
             {sceneProps.length > 0 && <Stack spacing={.8} sx={{ mb: 1.2 }}>
@@ -1185,7 +1191,7 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
                         <Stack direction="row" spacing={1.8} sx={{ mt: .8, flexWrap: 'wrap' }} useFlexGap>
                           <Typography variant="caption" sx={{ fontSize: 10.5, color: '#6b7280' }}>Visual：<Box component="span" sx={{ fontWeight: 700, color: '#3f4659' }}>{s.scene ? `${sceneTypeLabels[s.scene.type] ?? s.scene.type}${vis?.illustration_style ? ` · ${plabel('illustration_style', vis.illustration_style)}` : ''}` : '—'}</Box></Typography>
                           <Typography variant="caption" sx={{ fontSize: 10.5, color: '#6b7280' }}>Voice：<Box component="span" sx={{ fontWeight: 700, color: '#3f4659' }}>{vd?.style ? `${plabel('voice_style', vd.style)}${vd.speed ? ` · ${plabel('voice_speed', vd.speed)}` : ''}${vd.emotion ? ` · ${plabel('voice_emotion', vd.emotion)}` : ''}` : '—'}</Box></Typography>
-                          <Typography variant="caption" sx={{ fontSize: 10.5, color: '#6b7280' }}>Status：<Box component="span" sx={{ fontWeight: 700, color: s.scene?.confirmed ? '#16845b' : '#8a91a0' }}>{s.scene?.confirmed ? `Confirmed · ${sceneTypeLabels[s.scene.type] ?? s.scene.type}` : 'Inherited from Preset · 待 Proposal 确认'}</Box></Typography>
+                          <Typography variant="caption" sx={{ fontSize: 10.5, color: '#6b7280' }}>Status：<Box component="span" sx={{ fontWeight: 700, color: s.scene?.confirmed ? '#16845b' : '#8a91a0' }}>{s.scene?.confirmed ? `已确认 · ${sceneTypeLabels[s.scene.type] ?? s.scene.type}` : '继承预设 · 待提案确认'}</Box></Typography>
                         </Stack>
                         {s.scene?.purpose && <Typography variant="caption" sx={{ display: 'block', mt: .6, fontSize: 10.5, color: '#8a91a0', lineHeight: 1.5 }}>意图：{s.scene.purpose}</Typography>}
                       </Paper>
@@ -1193,7 +1199,7 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
                   })}
                 </Stack>
               </Box>
-            ))}</Stack> : <Typography variant="body2" color="text.secondary">分镜编译完成后此处投影场景卡（Visual / Voice / Status）。</Typography>}
+            ))}</Stack> : <Typography variant="body2" color="text.secondary">故事蓝图完成后此处显示场景卡（视觉 / 配音 / 状态）。</Typography>}
           </Paper>
         </Box>
 
@@ -1203,7 +1209,7 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
           <Paper variant="outlined" sx={{ p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
             <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.2 }}>
               <Box><Typography sx={{ fontWeight: 800 }}>Media Production</Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>audio → timeline → render → final——状态来自 Artifact 版本边（只读投影，GUI 不重新计算事实）。</Typography></Box>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>配音 → 时间线 → 渲染 → 出片——状态来自产物版本（只读投影）。</Typography></Box>
               <Button size="small" variant="outlined" startIcon={busy === 'genChain' ? <CircularProgress size={12} color="inherit" /> : <PlayArrowRounded />} onClick={produceVideo} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>{busy === 'genChain' ? '生产中…' : 'Produce Video'}</Button>
             </Stack>
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
@@ -1260,7 +1266,7 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
                     <Box sx={{ minWidth: 0 }}>
                       <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
                         <Typography sx={{ fontWeight: 800 }}>Final Output</Typography>
-                        {ready ? <StatusChip label="Ready" tone="success" /> : fin.done ? <StatusChip label="stale" tone="warning" /> : <StatusChip label="待生成" tone="neutral" />}
+                        {ready ? <StatusChip label="就绪" tone="success" /> : fin.done ? <StatusChip label="过期" tone="warning" /> : <StatusChip label="待生成" tone="neutral" />}
                       </Stack>
                       {ready ? <>
                         <Typography variant="body2" sx={{ mt: .4, fontWeight: 700, fontSize: 13 }}>{out.artifact.split('/').pop()} · {fmtDur(fin.content?.duration ?? 0)} · timeline v{fin.content?.timeline_ref?.version ?? '?'}</Typography>
@@ -1285,7 +1291,7 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
             <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
               <Box>
                 <Typography sx={{ fontWeight: 800 }}>字幕 · Subtitle Preview</Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>timeline subtitle track 只读投影——修改走时间事实修正（Correction Flow），此处无编辑。</Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>字幕轨只读——修改走时间修正（Correction），此处无编辑。</Typography>
               </Box>
             </Stack>
             <SubtitlePreview timeline={proj.timeline} />
@@ -1296,7 +1302,7 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
             <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.2 }}>
               <Box>
                 <Typography sx={{ fontWeight: 800 }}>生产状态 · Production State</Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>Artifact Graph 状态的人类可读投影（state ≠ quality；只读视图——AI 解释走 Assistant）。</Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>生产链路各产物状态（只读视图——AI 解释走 Assistant）。</Typography>
               </Box>
               <Button size="small" variant="outlined" onClick={fetchProdState} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>刷新</Button>
             </Stack>
@@ -1306,8 +1312,8 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
                   {(() => {
                     const fin = prodState.artifacts.find((a) => a.type === 'final_artifact')
                     const staleChain = prodState.artifacts.filter((a) => a.state === 'stale')
-                    const finTone = fin?.state === 'current' ? { color: '#16845b', bg: '#eaf8f1', ring: '#cceedd', label: 'Current' }
-                      : fin?.state === 'stale' ? { color: '#b56b11', bg: '#fff7e8', ring: '#f7dfac', label: 'Stale' }
+                    const finTone = fin?.state === 'current' ? { color: '#16845b', bg: '#eaf8f1', ring: '#cceedd', label: '当前' }
+                      : fin?.state === 'stale' ? { color: '#b56b11', bg: '#fff7e8', ring: '#f7dfac', label: '过期' }
                       : { color: '#9aa1b1', bg: '#f3f5f8', ring: '#e3e7ee', label: fin?.state === 'missing' ? 'Missing' : 'Unknown' }
                     return <Paper variant="outlined" sx={{ p: 1.8, borderRadius: 3, borderColor: finTone.ring, bgcolor: fin?.state === 'stale' ? '#fffaf0' : fin?.state === 'current' ? '#f6fcf9' : '#fafbfe', mb: 1.5 }}>
                       <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={1}>
@@ -1319,7 +1325,7 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
                           </Stack>
                           {fin?.state === 'stale' && fin.stale_reason
                             ? <Typography variant="body2" color="text.secondary" sx={{ mt: .4, fontSize: 12.5 }}>
-                                Reason: {fin.stale_reason.source} changed（{fin.stale_reason.source_version} → 当前）　·　Needs: {staleChain.filter((a) => a.type !== 'final_artifact').map((a) => a.type).join(' · ') || 'render execution · composition'}
+                                原因：{artLabel(fin.stale_reason.source)} 已更新（{fin.stale_reason.source_version} → 当前）　·　需要：{staleChain.filter((a) => a.type !== 'final_artifact').map((a) => artLabel(a.type)).join(' · ') || '章节渲染 · 合成'}
                               </Typography>
                             : <Typography variant="body2" color="text.secondary" sx={{ mt: .4, fontSize: 12.5 }}>{fin?.state === 'current' ? '基于最新事实——无需重新生成。' : fin?.state === 'missing' ? '尚未生成最终视频。' : '状态无法确定。'}</Typography>}
                         </Box>
@@ -1336,7 +1342,7 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
                         <Box sx={{ display: 'grid', placeItems: 'center', width: 22 }}>{icon}</Box>
                         <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#3f4659', width: 170 }}>{a.ref}</Typography>
                         <Typography variant="caption" color="text.secondary" sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {a.state === 'current' ? 'current' : a.state === 'stale' ? `stale — ${a.stale_reason?.source} ${a.stale_reason?.source_version} changed` : a.state}
+                          {a.state === 'current' ? '当前' : a.state === 'stale' ? `过期 — ${artLabel(a.stale_reason?.source ?? '')} ${a.stale_reason?.source_version} 已更新` : a.state}
                         </Typography>
                         {a.version && <Typography variant="caption" color="text.secondary" sx={{ width: 48, textAlign: 'right' }}>{a.version}</Typography>}
                       </Paper>
@@ -1350,7 +1356,7 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
             <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
               <Box>
                 <Typography sx={{ fontWeight: 800 }}>Quality</Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>观察层不修改 Artifact（M6）——信号详情在「系统内部」。</Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>观察层只读——不修改任何内容；信号详情在「系统内部」。</Typography>
               </Box>
               <Button size="small" variant="outlined" startIcon={busy === 'quality' ? <CircularProgress size={12} color="inherit" /> : <WarningAmberRounded />} onClick={collectQuality} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>{busy === 'quality' ? '采集中…' : '采集'}</Button>
             </Stack>
@@ -1361,7 +1367,7 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
                   {proj.quality.report.summary.warning > 0 && <Chip size="small" label={`Warnings ${proj.quality.report.summary.warning}`} sx={{ bgcolor: '#fff7e8', color: '#b56b11', fontWeight: 700, fontSize: 10.5 }} />}
                   <Button size="small" variant="text" onClick={() => setDevOpen(true)} sx={{ color: '#626ed1', fontSize: 11.5 }}>查看信号详情 →</Button>
                 </Stack>
-              : <Typography variant="body2" color="text.secondary" sx={{ fontSize: 12.5 }}>未采集——点击「采集」运行确定性规则（5 个 Signal Provider），不改变任何 Artifact。</Typography>}
+              : <Typography variant="body2" color="text.secondary" sx={{ fontSize: 12.5 }}>未采集——点击「采集」运行检查规则（5 项），不改变任何内容。</Typography>}
           </Paper>
 
           {/* 时间事实修正（原 ⑦ 精简：Correction Review——人工入口非 AI 入口） */}
@@ -1369,7 +1375,7 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
             <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
               <Box>
                 <Typography sx={{ fontWeight: 800 }}>时间事实修正 · Corrections</Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>Timeline Patch 人工生成入口（非编辑器）——未确认内容不成为系统事实；修正后 render/final 单跳失效（C-036）。</Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>时间修正人工生成入口（非编辑器）——未确认不生效；修正后需重新渲染与出片。</Typography>
               </Box>
               <Button size="small" variant="outlined" startIcon={<AddRounded />} onClick={() => { setCorrType('subtitle_shift'); setCorrTarget(''); setCorrDelta(0); setCorrPreview(null); setCorrOpen(true) }} disabled={busy !== null || !proj.production.timeline.done} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>+ New Correction</Button>
             </Stack>
@@ -1400,7 +1406,7 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
           <Paper variant="outlined" sx={{ p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
             <Typography sx={{ fontWeight: 800 }}>Production Assistant</Typography>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3, mb: 1.2 }}>唯一 AI 入口——AI 只推动治理链，不替代治理链（M8-03）。</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3, mb: 1.2 }}>唯一 AI 入口——AI 只提出建议，由你确认后生效。</Typography>
             {/* 三动作（Why? / What changes? / Proceed?——C-076 冻结） */}
             <Stack direction="column" spacing={.8}>
               <Button size="small" fullWidth variant="outlined" startIcon={busy === 'explain' ? <CircularProgress size={12} color="inherit" /> : <PsychologyRounded />} onClick={() => runExplanation('final_artifact')} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1', justifyContent: 'flex-start' }}>{busy === 'explain' ? '解释中…' : 'Why? · 查看原因'}</Button>
@@ -1409,7 +1415,7 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
             </Stack>
             <Divider sx={{ my: 1.4 }} />
             <Stack spacing={1} sx={{ maxHeight: 320, overflowY: 'auto', mb: 1.2 }}>
-              {chat.length === 0 && <Typography variant="body2" color="text.secondary">询问生产状态（"当前什么状态？"）或解释（"为什么最终视频需要重新生成？"）——动作请求（"重新生成"）只进入治理链。</Typography>}
+              {chat.length === 0 && <Typography variant="body2" color="text.secondary">询问生产状态（"当前什么状态？"）或解释（"为什么最终视频需要重新生成？"）——动作请求（"重新生成"）只进入确认流程。</Typography>}
               {chat.map((m, i) => (
                 <Paper key={i} variant="outlined" sx={{ p: 1.4, borderRadius: 2.5, borderColor: m.role === 'user' ? '#dfe3ff' : '#e9ebf2', bgcolor: m.role === 'user' ? '#f4f5ff' : '#fbfcff', alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start', maxWidth: '88%' }}>
                   <Stack direction="row" spacing={.8} alignItems="center" sx={{ mb: .4 }}>
@@ -1563,7 +1569,7 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
 
     {/* 创建对话框 */}
     <Dialog open={createOpen} onClose={() => { if (busy !== 'create') setCreateOpen(false) }} fullWidth maxWidth="sm">
-      <DialogTitle>创建剧本工作区<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>Creative Intent → Script Pipeline（A-011）</Box></DialogTitle>
+      <DialogTitle>创建剧本工作区<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>创作意图 → 剧本生成</Box></DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>选择创作方向预设——选择即生成约束（不是调 prompt）。</Typography>
         {/* C-076 Phase 6：GitHub Repo URL 导入（拉取 README 作为源素材；30 秒内 Project Understanding） */}
@@ -1629,10 +1635,10 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
 
     {/* Scene Proposal 入口（C-031 交接） */}
     <Dialog open={handoffOpen} onClose={() => setHandoffOpen(false)} fullWidth maxWidth="sm">
-      <DialogTitle>Scene Proposal 入口<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>C-031 · 创建决策 · 人工确认</Box></DialogTitle>
+      <DialogTitle>Scene Proposal 入口<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>创建决策 · 人工确认</Box></DialogTitle>
       <DialogContent>
-        <Alert icon={<InfoRounded fontSize="small" />} severity="info" sx={{ borderRadius: 2.5, mb: 1.5 }}>scene_plan.json 已就绪（{proj?.scene_plan?.chapters?.length ?? 0} 章）。Scene Proposal 决策链由 M3 治理体系承接（AI 产候选 → 人工确认 → Artifact Version）；A-012 完成交接入口，桥接（scene_plan → M1 Scene Proposal 链路）待接线。</Alert>
-        <Typography variant="body2" color="text.secondary">后续步骤：逐场景生成候选 → 确认 → scene 资产版本（C-036 Rule 4：仅确认的 Artifact Version 创建跨阶段依赖）。</Typography>
+        <Alert icon={<InfoRounded fontSize="small" />} severity="info" sx={{ borderRadius: 2.5, mb: 1.5 }}>故事蓝图已就绪（{proj?.scene_plan?.chapters?.length ?? 0} 章）。场景提案链：AI 产候选 → 人工确认 → 生成场景资产。</Alert>
+        <Typography variant="body2" color="text.secondary">后续步骤：逐场景生成候选 → 确认 → 场景资产版本（仅确认后创建跨阶段依赖）。</Typography>
       </DialogContent>
       <DialogActions><Button onClick={() => { setHandoffOpen(false) }}>关闭</Button></DialogActions>
     </Dialog>
@@ -1657,7 +1663,7 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
       </DialogContent>
       <DialogActions>
         <Button onClick={() => setQcContext(null)}>关闭</Button>
-        <Button variant="contained" onClick={() => { setCorrType('subtitle_shift'); setCorrTarget(''); setCorrDelta(0); setCorrPreview(null); setCorrOpen(true); setQcContext(null) }} sx={{ bgcolor: '#626ed1' }}>Open Correction（M5 Review）</Button>
+        <Button variant="contained" onClick={() => { setCorrType('subtitle_shift'); setCorrTarget(''); setCorrDelta(0); setCorrPreview(null); setCorrOpen(true); setQcContext(null) }} sx={{ bgcolor: '#626ed1' }}>Open Correction</Button>
       </DialogActions>
     </Dialog>
 
@@ -1705,7 +1711,7 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
 
     {/* M7-03（C-059 ①）：Regeneration Plan 对话框——生产恢复建议图（无 Run Now/Execute/Fix） */}
     <Dialog open={planReport !== null} onClose={() => setPlanReport(null)} fullWidth maxWidth="sm">
-      <DialogTitle>Regeneration Plan<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>生产恢复建议图 · 不执行/不批准/不修改（C-059）</Box></DialogTitle>
+      <DialogTitle>Regeneration Plan<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>生产恢复建议图 · 不执行/不批准/不修改</Box></DialogTitle>
       <DialogContent>
         {planReport && <Stack spacing={1.4}>
           <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
@@ -1801,9 +1807,9 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
 
     {/* Correction 创建对话框（M5-04：Correction Session = 前端 draft，未确认不落盘） */}
     <Dialog open={corrOpen} onClose={() => setCorrOpen(false)} fullWidth maxWidth="sm">
-      <DialogTitle>新建时间事实修正<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>Timeline Patch 人工生成入口 · 非编辑器</Box></DialogTitle>
+      <DialogTitle>新建时间事实修正<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>时间修正人工生成入口 · 非编辑器</Box></DialogTitle>
       <DialogContent>
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>输入修改意图（human intent）——Suggested 不存在于 v0.1；Before 读 timeline 事实，After 由操作计算，不修改任何 Artifact。</Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>输入修改意图——Before 读取当前时间线事实，After 由操作计算；未确认不生效。</Typography>
         <Stack spacing={1.5}>
           <Stack direction="row" spacing={1} alignItems="center">
             <Typography variant="caption" sx={{ width: 64, fontWeight: 700, color: '#8a91a0', flexShrink: 0 }}>类型</Typography>
@@ -1846,21 +1852,21 @@ function ScriptWorkspaceView({ emit }: { emit: (message: string, icon?: ReactNod
 
     {/* C-083：Change Proposal——修改闭环（AI 只产候选，落盘需人工确认） */}
     <Dialog open={modOpen} onClose={() => setModOpen(false)} fullWidth maxWidth="sm">
-      <DialogTitle>Change Proposal<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>修改闭环 · AI 只产候选，落盘需人工确认（C-083）</Box></DialogTitle>
+      <DialogTitle>Change Proposal<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>修改闭环 · AI 只产候选，由你确认后生效</Box></DialogTitle>
       <DialogContent>{modProp && <Stack spacing={1.6}>
         <Paper variant="outlined" sx={{ p: 1.6, borderRadius: 2.5, borderColor: '#e5e8f0' }}>
           <Typography sx={{ fontWeight: 700, fontSize: 13.5 }}>Target</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: .4 }}>{modProp.target.level} · {modProp.target.ref} — {modProp.target.label}</Typography>
-          <Typography variant="body2" sx={{ mt: .6, fontSize: 12.5 }}>Change Intent：{modProp.change_intent}</Typography>
-          <Typography variant="body2" sx={{ mt: .3, fontSize: 12.5 }}>Operation：{modProp.operation}</Typography>
+          <Typography variant="body2" sx={{ mt: .6, fontSize: 12.5 }}>修改意图：{modProp.change_intent}</Typography>
+          <Typography variant="body2" sx={{ mt: .3, fontSize: 12.5 }}>操作：{opLabel(modProp.operation)}</Typography>
         </Paper>
         <Paper variant="outlined" sx={{ p: 1.6, borderRadius: 2.5, borderColor: '#e5e8f0' }}>
-          <Typography sx={{ fontWeight: 700, fontSize: 13.5 }}>Expected Impact</Typography>
+          <Typography sx={{ fontWeight: 700, fontSize: 13.5 }}>影响范围</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: .4, fontSize: 12.5 }}>
-            Scenes：{modProp.expected_impact.scenes.join('、') || '—'}
-            {modProp.expected_impact.timeline_sec.length > 0 && <> · Timeline：{modProp.expected_impact.timeline_sec.join('、')}</>}
-            {modProp.expected_impact.voice_regeneration && ' · Voice 重生成'}
-            {modProp.expected_impact.artifacts_stale.length > 0 && <> · 失效：{modProp.expected_impact.artifacts_stale.join('、')}</>}
+            场景：{modProp.expected_impact.scenes.join('、') || '—'}
+            {modProp.expected_impact.timeline_sec.length > 0 && <> · 时间线：{modProp.expected_impact.timeline_sec.join('、')}</>}
+            {modProp.expected_impact.voice_regeneration && ' · 配音需重生成'}
+            {modProp.expected_impact.artifacts_stale.length > 0 && <> · 失效：{modProp.expected_impact.artifacts_stale.map((a) => artLabel(a)).join('、')}</>}
           </Typography>
         </Paper>
         <Paper variant="outlined" sx={{ p: 1.6, borderRadius: 2.5, borderColor: '#e5e8f0' }}>
