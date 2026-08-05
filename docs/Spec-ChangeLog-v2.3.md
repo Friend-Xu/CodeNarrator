@@ -2580,6 +2580,46 @@ F6 Product Boundary ✅ PASS:
   compatibility + 未来删除窗口
 类型: 边界冻结（Beta Product Surface） | 涉及: GUI/App.tsx
       （导航层）| 状态: ✅ 已冻结（用户裁决 2026-08-05）
+```
+
+**C-079 Phase 1-B Product Progress Summary Implementation Contract（用户裁决 2026-08-05）**
+
+```
+动机: Phase 1-A 解决入口收敛（删掉两个世界）；Phase 1-B 建立
+      用户看到的新世界——Production Workspace 如何向用户解释
+      当前生产状态，是 CodeNarrator 第一层产品语言的定义。
+      直接设计 UI 容易重新引入 M1 Pipeline 思维，故先冻结契约。
+定位: 不是 M1 七步 Pipeline / Runtime Stage Monitor / Build Log /
+      Agent Context Inspector；是用户视角的 Production Workspace
+      当前状态摘要，回答"我的技术视频现在生产到哪里？"
+① Scope 允许: 顶部状态条（Repository ✓ / Story ✓ / Scenes 8/8 /
+  Production v2 / Final Ready）；状态来源=现有 Workspace Projection；
+  纯投影层 Facts → Summary → UI（前端无副作用派生函数）
+② 禁止: 恢复 M1 状态机（①素材~⑦出片）/ 显示工程状态（Whisper/
+  TTS/Render worker/Agent context/Patch queue——属 Developer View）/
+  产生事实（只能 read/derive/display，不能 approve/trigger/modify）
+③ 数据映射冻结（甄别: 与现有 projection 字段逐项对齐）:
+  Repository=generation_context.input_source+checkpoint.normalize
+  done；Story=checkpoint.compile_storyboard done+review 非空；
+  Scenes=scene_plan steps 总数 + 后端唯一新增只读字段
+  scenes:{confirmed,total}（数 scene_<step_id> 资产，不写版本）；
+  Production=render.version（未渲染时 timeline.version）；
+  Final=final.done+final.stale（不绑定文件存在；pending 不得显示
+  Final Ready）
+④ 状态模型冻结: ProductionProgressSummary（用户投影非 Runtime
+  状态）——repository/story{status}、scenes{completed,total}、
+  production{version:"v{n}",status}、final{ready/stale/pending}
+⑤ 验收 A1~A5: A1 Projection Only（版本不变）/ A2 No Legacy
+  Dependency（无 /api/state、M1 steps）/ A3 Version Correctness
+  （timeline v1→v2 显示 Production v2）/ A4 Final Status
+  Correctness（pending 不显示 Ready）/ A5 UI Boundary（状态条
+  只能 view，无 click→execute/regenerate/approve）
+⑥ 实施范围: frontend（布局/组件/纯投影函数）+ backend 仅
+  _projection() 只读字段 scenes；禁止 runtime/artifact schema/
+  pipeline/agent/approval/删旧组件
+类型: 边界冻结（Phase 1-B Implementation Contract） | 涉及:
+      GUI/App.tsx / src/ui/script_api.py（仅只读字段）| 状态:
+      ✅ 已冻结（用户裁决 2026-08-05；实施需按契约单独授权）
 
 ## 三、销账规则
 
