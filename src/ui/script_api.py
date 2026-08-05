@@ -357,16 +357,19 @@ async def correction_confirm(body: dict):
 # ── M6-02（C-054）：Quality Dashboard ───────────────────────────
 
 def _quality_projection(workspace_dir: str) -> dict:
-    """Quality 投影：最新 Report + 已归档 signals（只读派生）。
+    """Quality 投影：最新 Report + 已归档 signals + assisted proposals
+    （只读派生）。
 
     Report 是视图不拥有事实（C-054 ①）——GUI 只展示 Report 引用
-    的 signal 视图，不重新解释/不排序/无优先级字段（C-054 ⑥）。
+    的 signal 视图，不重新解释/不排序/无优先级字段（C-054 ⑥）；
+    候选是解释（C-055 ②），不进入 M5 pending（C-055 ⑤）。
     """
-    from src.modules.quality_signal import latest_report, list_signals
+    from src.modules.quality_signal import latest_report, list_proposals, list_signals
     report = latest_report(workspace_dir)
     signals = list_signals(workspace_dir)
+    proposals = list_proposals(workspace_dir)
     return {"exists": report is not None, "report": report,
-            "signals": signals}
+            "signals": signals, "proposals": proposals}
 
 
 @router.get("/quality")
@@ -398,6 +401,64 @@ async def quality_collect():
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
     except Exception as e:
         emit("ErrorOccurred", {"tool": "quality", "error": str(e)})
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+@router.post("/quality/candidates")
+async def quality_candidates():
+    """M6-03（C-055 ③）：Signal Pattern + Template → 候选修正提案。
+
+    确定性模板映射（无 LLM）；只读 signal 归档；候选落盘
+    quality/assisted_proposals/；不产生 Artifact Version（F1）。
+    """
+    from src.modules.quality_signal import generate_candidates
+    from src.ui.events import emit
+    try:
+        produced = await asyncio.to_thread(generate_candidates, DEFAULT_WS_DIR)
+        emit("QualityCollected", {"candidates": len(produced)})
+        return _quality_projection(DEFAULT_WS_DIR)
+    except ValueError as e:
+        emit("ErrorOccurred", {"tool": "quality", "error": str(e)})
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        emit("ErrorOccurred", {"tool": "quality", "error": str(e)})
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+@router.post("/quality/proposals/{proposal_id}/review")
+async def quality_proposal_review(proposal_id: str):
+    """M6-03（C-055 ⑥）：候选 → accepted_for_review（进入 M5 Review）。
+
+    只改候选展示状态；修复仍走 M5 治理链（F2——Human Proposal →
+    TimelinePatch）。
+    """
+    from src.modules.quality_signal import set_proposal_status
+    from src.ui.events import emit
+    try:
+        await asyncio.to_thread(set_proposal_status, DEFAULT_WS_DIR,
+                                proposal_id, "accepted_for_review")
+        emit("CorrectionProposed", {"assisted": proposal_id,
+                                    "stage": "review"})
+        return _quality_projection(DEFAULT_WS_DIR)
+    except ValueError as e:
+        emit("ErrorOccurred", {"tool": "quality", "error": str(e)})
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        emit("ErrorOccurred", {"tool": "quality", "error": str(e)})
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+@router.post("/quality/proposals/{proposal_id}/dismiss")
+async def quality_proposal_dismiss(proposal_id: str):
+    """M6-03（C-055 F3）：候选 dismissed——错误建议允许存在，正常路径。"""
+    from src.modules.quality_signal import set_proposal_status
+    try:
+        await asyncio.to_thread(set_proposal_status, DEFAULT_WS_DIR,
+                                proposal_id, "dismissed")
+        return _quality_projection(DEFAULT_WS_DIR)
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
 

@@ -414,6 +414,18 @@ type QualityReportView = {
   summary: { total: number; error: number; warning: number }
   groups: { signal_type: string; signals: string[] }[]
 }
+// M6-03（C-055）：AssistedProposal——候选修正提案（解释问题，不产生事实修改）
+type AssistedProposalView = {
+  proposal_id: string
+  version: string
+  proposal_type: string
+  source_signal: string
+  target: { artifact_type: string; artifact_ref: string }
+  candidate_change: Record<string, unknown>
+  evidence: Record<string, unknown>
+  generated_from: { model: string }
+  status: 'generated' | 'accepted_for_review' | 'dismissed'
+}
 type ScriptProj = {
   exists: boolean; workspace_dir: string
   preset: ScriptPreset | null
@@ -425,7 +437,7 @@ type ScriptProj = {
   production: { audio: ProductionStage; timeline: ProductionStage; render: ProductionStage; final: ProductionStage }
   corrections: { pending: CorrectionView[]; applied: string[] }
   timeline: TimelineView
-  quality: { exists: boolean; report: QualityReportView | null; signals: QualitySignalView[] }
+  quality: { exists: boolean; report: QualityReportView | null; signals: QualitySignalView[]; proposals: AssistedProposalView[] }
 }
 
 function ScriptWorkspaceView() {
@@ -449,7 +461,6 @@ function ScriptWorkspaceView() {
   // M6-02（C-054）：Quality Dashboard——Open Context 只查看 signal 证据（不产生事实）
   const [qcContext, setQcContext] = useState<QualitySignalView | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
-
   const load = useCallback(async () => {
     try { const r = await fetch(`${BACKEND}/api/script/workspace`); if (r.ok) setProj(await r.json()) } catch { /* 后端不可达 */ }
   }, [])
@@ -581,10 +592,49 @@ function ScriptWorkspaceView() {
     try {
       const r = await fetch(`${BACKEND}/api/script/quality/collect`, { method: 'POST' })
       const j = await r.json()
-      if (!j.quality?.exists) setNotice(j.error ?? '质量采集失败')
+      if (!j.exists) setNotice(j.error ?? '质量采集失败')
     } catch { setNotice('后端不可达：质量采集失败') }
     setBusy(null); load()
   }
+  // M6-03（C-055）：候选生成（确定性模板，无 LLM）+ 状态转变
+  const genCandidates = async () => {
+    setBusy('candGen')
+    try {
+      const r = await fetch(`${BACKEND}/api/script/quality/candidates`, { method: 'POST' })
+      const j = await r.json()
+      if (!j.exists) setNotice(j.error ?? '生成候选失败')
+    } catch { setNotice('后端不可达：生成候选失败') }
+    setBusy(null); load()
+  }
+  const decideProposal = async (proposalId: string, review: boolean) => {
+    setBusy('candDecide')
+    try {
+      const r = await fetch(`${BACKEND}/api/script/quality/proposals/${proposalId}/${review ? 'review' : 'dismiss'}`, { method: 'POST' })
+      const j = await r.json()
+      if (!j.exists) setNotice(j.error ?? (review ? '标记审查失败' : '忽略失败'))
+    } catch { setNotice('后端不可达') }
+    setBusy(null); load()
+  }
+  // C-055 ⑤⑥：候选 → M5 Correction Review 桥接——预填 target/delta，
+  // 用户仍走 Preview → Create → Confirm 全链（F2：Human 唯一决策来源）
+  const reviewProposal = (p: AssistedProposalView) => {
+    if (p.proposal_type === 'subtitle_shift_candidate') {
+      setCorrType('subtitle_shift'); setCorrTarget(p.target.artifact_ref)
+      setCorrDelta(Number(p.candidate_change.delta ?? 0))
+    } else if (p.proposal_type === 'scene_duration_adjustment_candidate') {
+      setCorrType('scene_duration_adjustment'); setCorrTarget(p.target.artifact_ref)
+      setCorrDelta(0)
+    } else return
+    setCorrPreview(null); setCorrOpen(true)
+    decideProposal(p.proposal_id, true)
+  }
+  const proposalDesc = (p: AssistedProposalView) => {
+    if (p.proposal_type === 'subtitle_shift_candidate') return `发现字幕可能偏移 ${p.candidate_change.delta}s（对齐 boundary）`
+    if (p.proposal_type === 'scene_duration_adjustment_candidate') return '场景空窗——需人工确定延长时长'
+    if (p.proposal_type === 'regenerate_suggestion') return '下游产物基于旧事实——建议重新生成'
+    return p.proposal_type
+  }
+  const proposalStatusLabel: Record<string, string> = { generated: '待处理', accepted_for_review: '审查中', dismissed: '已忽略' }
 
   // Intent Diff：当前预设 vs 候选预设（字段差投影，非第二事实源）
   const diffRows = (() => {
@@ -808,6 +858,35 @@ function ScriptWorkspaceView() {
                   {proj.quality.report.summary.warning > 0 && <Chip size="small" label={`Warnings ${proj.quality.report.summary.warning}`} sx={{ bgcolor: '#fff7e8', color: '#b56b11', fontWeight: 700, fontSize: 10.5 }} />}
                 </>}
               </Stack>
+              {/* M6-03（C-055 ⑤）：Assisted Suggestions——候选修正提案（解释问题，不产生事实修改） */}
+              <Divider sx={{ my: 1.2 }} />
+              <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: .8 }}>
+                <Typography sx={{ fontWeight: 800, fontSize: 13 }}>Assisted Suggestions <Box component="span" sx={{ fontWeight: 400, fontSize: 11, color: '#8a91a0' }}>候选修正提案（rule_based_v0，无 LLM）</Box></Typography>
+                <Button size="small" variant="outlined" startIcon={busy === 'candGen' ? <CircularProgress size={12} color="inherit" /> : <AutoAwesomeRounded />} onClick={genCandidates} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1', fontSize: 12 }}>{busy === 'candGen' ? '生成中…' : '生成候选'}</Button>
+              </Stack>
+              {proj.quality.proposals.length === 0
+                ? <Typography variant="body2" color="text.secondary" sx={{ fontSize: 12.5 }}>未生成候选——点击「生成候选」由确定性模板产生（Signal Pattern + Correction Template）。</Typography>
+                : <Stack spacing={.8}>
+                    {proj.quality.proposals.map((p) => (
+                      <Paper key={p.proposal_id} variant="outlined" sx={{ p: 1.4, borderRadius: 2.5, borderColor: '#e5e8f0', bgcolor: '#fbfcff' }}>
+                        <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={1}>
+                          <Box sx={{ minWidth: 0 }}>
+                            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                              <Chip size="small" label={p.proposal_type} sx={{ bgcolor: '#eef0ff', color: '#5264c8', fontWeight: 700, fontSize: 10.5 }} />
+                              <Chip size="small" label={proposalStatusLabel[p.status] ?? p.status} sx={{ bgcolor: '#f3f5f8', color: '#6b7280', fontWeight: 700, fontSize: 10.5 }} />
+                              <Typography variant="caption" color="text.secondary" sx={{ fontSize: 10.5 }}>{p.proposal_id} ← {p.source_signal}</Typography>
+                            </Stack>
+                            <Typography variant="body2" sx={{ mt: .5, fontWeight: 700, fontSize: 13 }}>{proposalDesc(p)}</Typography>
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .2 }}>Target: {p.target.artifact_ref}</Typography>
+                          </Box>
+                          {p.status === 'generated' && <Stack direction="row" spacing={1} flexShrink={0}>
+                            <Button size="small" variant="contained" onClick={() => reviewProposal(p)} disabled={busy !== null} sx={{ bgcolor: '#626ed1', fontSize: 12 }}>Review</Button>
+                            <Button size="small" variant="outlined" onClick={() => decideProposal(p.proposal_id, false)} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#8a91a0', fontSize: 12 }}>Dismiss</Button>
+                          </Stack>}
+                        </Stack>
+                      </Paper>
+                    ))}
+                  </Stack>}
               {proj.quality.signals.length === 0
                 ? <Typography variant="body2" color="text.secondary">无异常信号。</Typography>
                 : <Stack spacing={.8}>
