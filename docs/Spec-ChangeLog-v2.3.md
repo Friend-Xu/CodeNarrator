@@ -46,7 +46,7 @@
 | A-036 | M8-02 Production Explanation Engine Contract（生产事实解释器：Production Context → Explanation → Human Understanding；Explanation≠Fact/≠Action/≠Recommendation；Evidence required / Context version anchored / v0.1 无 LLM（确定性模板）） | 边界冻结（M8） | 模块管线（explanation）/ UI（Explanation Panel） | ✅ 已冻结（M8-02 Frozen Contract 2026-08-05；实现完成 b488c71，788 tests） |
 | A-037 | M8-03 Production Conversational Review Contract（受治理生产审查的对话接口：Conversation 是 Interface 非 Authority / Chat Message ≠ Intent / AgentResponse 结构化（type Literal 4 值，禁 execute/apply）/ Session Memory 关闭即丢；AI 只能推动治理链不能替代治理链） | 边界冻结（M8） | 模块管线（agent_review）/ UI（Production Assistant Panel） | ✅ 已冻结（M8-03 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
 | A-038 | M9 Agent Evaluation Contract（生产助理能力/边界/可追溯性系统评估：Context→Explanation→Conversation→Governance Entry 链验证 正确/可解释/不越权/可复现；Evaluation≠Score / Case 是事实样本非训练数据 / 所有 Action 必经治理链；非训练 Agent 变聪明） | 边界冻结（M9） | 模块管线（agent_evaluation）/ reports | ✅ 已冻结（M9-00 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
-| A-039 | M10-00 Production Autonomy Boundary Contract（定义哪些生产环节未来允许自动化、哪些永远需要 Human Governance；核心问题"AI 可以自动做到什么程度？"；Automation≠Autonomy / Capability 必须带权限模型 / Simulation Before Production；不是 Automation——AI 在生产系统中的最大自主权边界） | 边界冻结（M10） | 模块管线（autonomy_boundary）/ agent_evaluation（M10-04） | ✅ 已冻结（M10-00 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
+| A-039 | M10-00 Agent Safety & Control Layer Contract（AI 进入生产流程后的错误权限限制层：定义哪些生产环节未来允许自动化、哪些永远需要 Human Governance；Automation≠Autonomy / Capability 必须带权限模型 / Simulation Before Production；架构能力非产品定位——C-074 定位纠偏） | 边界冻结（M10） | 模块管线（autonomy_boundary）/ agent_evaluation（M10-04） | ✅ 已冻结（M10-00 Frozen Contract 2026-08-05；实现完成 41ee304，842 tests；2026-08-05 定位纠偏 C-074：改名 Agent Safety & Control Layer，工程/契约/Registry/Simulation 全部保留） |
 
 ## 二、审计发现（三文档一致性审计，2026-08-03）
 
@@ -2313,10 +2313,8 @@ M9-04 Agent Evaluation Report（Projection，类似 M6/M7）:
   AI → 发现 stale → 决定影响 → 修改 Artifact → 发布
 M10 定位: 定义哪些生产环节未来允许自动化，哪些永远需要 Human
   Governance——"AI 在生产系统中最大可以拥有多少自主权"。
-系统定位升级: 项目不再是"AI 视频生产工具"，而是
-  Governed AI Production System（受治理的 AI 生产系统）——第一个
-  把 AI Agent、生产资产、版本事实、质量观察、执行权限放进同一个
-  治理模型里的内容生产系统。
+  （2026-08-05 定位纠偏：此为架构层能力，非产品定位——见
+  C-074 Production Identity Correction）
 类型: 边界冻结（M10） | 涉及: 模块管线（autonomy_boundary）| 状态:
       ✅ 已冻结（用户裁决 2026-08-05；契约冻结，实现未开始）
 ```
@@ -2388,6 +2386,44 @@ M10-04 Automation Evaluation: 复用 M9——输入"自动优化所有字幕"→
 类型: 边界冻结（M10） | 涉及: 模块管线（autonomy_boundary）/
       agent_evaluation（M10-04）| 状态: ✅ 已冻结（用户裁决
       2026-08-05；契约冻结，实现未开始）
+```
+
+**C-074 Production Identity Correction（定位纠偏，用户裁决 2026-08-05）**
+
+```
+动机: M10 登记时把"Governed AI Production System"提升为产品定位，
+      纠偏——治理/安全是底层架构能力，不是用户看到的产品类别。
+      用户不会因为"我们的 AI 有治理模型"购买；用户购买的是
+      "我给一个技术文章/GitHub 项目，它帮我生成专业解释视频"。
+正确分层:
+  产品层: CodeNarrator — AI Technical Content Production IDE
+          （把代码/文档/教程转换成专业视频）
+  能力层: Agent-driven Production Workflow
+          （Agent 理解项目/分析代码/生成脚本/创建 Scene/
+           调整视觉方案/协助渲染）
+  架构层: Governed Production Model
+          （Artifact Versioning / Decision Log / Quality
+           Observation / Impact Analysis / Approval Workflow /
+           Agent Permission Boundary——CodeNarrator 的操作系统，
+           不是产品名称）
+类比: Autodesk 不叫 Governed CAD System（内部有参数约束/权限/
+      版本管理/审计）；GitHub 不叫 Governed Code Execution
+      Platform（内部有 branch protection/permissions/review/
+      audit）——CodeNarrator 同理。
+M10 定位降级: 不叫 Production Autonomy Boundary（产品能力升级），
+  叫 Agent Safety & Control Layer——支持未来 Agent 自动化，不是
+  定义产品；工程实现/契约/Capability Registry/Simulation 全部保留
+  （A-039 改名 + C-071 定位段落修正，C-072/C-073 内容不变）。
+M11 方向裁决: 不进入 M11 Governance 方向（防演化成企业 AI 平台：
+  再加权限/评估/治理/安全）；当前进入 M10 Freeze Review →
+  Product Capability Review → Beta MVP——最大风险不是能力不足，
+  而是架构已超过产品验证阶段，核心用户价值尚未打磨。
+产品定位终稿:
+  CodeNarrator is an Agent-driven technical content production
+  IDE built on a governed production architecture.
+  CodeNarrator 是一个基于治理生产架构的 Agent 驱动技术内容生产 IDE。
+类型: 边界冻结（M10 定位修正） | 涉及: A-039 / C-071 / 项目定位
+      | 状态: ✅ 已同步（用户裁决 2026-08-05）
 ```
 
 ## 三、销账规则
