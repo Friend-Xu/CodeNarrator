@@ -289,9 +289,10 @@ def _spawn_extraction(material_id: str, title: str | None = None,
 def media(path: str):
     """媒体文件服务（audio 播放 / subtitle SRT / renders/final 最终产物预览）：
     path 相对 workspace 根，限 audio|subtitle|renders/final 内，防路径穿越。
-    renders/final 属于剧本工作区（M4 管线产物），其余属 M1 会话工作区。"""
+    renders/final + audio 属剧本工作区（M4 管线产物，C-081 音频试听），
+    其余属 M1 会话工作区（legacy）。"""
     from pathlib import Path as _P
-    if path.startswith("renders/final/"):
+    if path.startswith(("renders/final/", "audio/")):
         from src.ui.script_api import DEFAULT_WS_DIR
         root = _P(DEFAULT_WS_DIR)
     else:

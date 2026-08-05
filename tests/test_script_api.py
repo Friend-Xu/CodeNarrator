@@ -411,3 +411,41 @@ def test_progress_production_version_after_timeline_change(client, tmp_path):
     p = client.get("/api/script/workspace").json()["production"]
     assert p["timeline"]["version"] == 2
     assert p["render"]["version"] == 1 and p["render"]["stale"] is True
+
+
+# ── C-081 Phase 1-C：Scene Card / Subtitle / Audio 投影（只读）──────
+
+def test_scene_plan_scene_summary_projection(client, tmp_path):
+    """C1：scene_plan steps 附 scene 资产摘要（confirmed/type/purpose）；未确认=None。"""
+    client.post("/api/script/workspace",
+                files={"file": ("perm.md", "# 权限模式\n\n六种模式。", "text/markdown")},
+                data={"preset": "technical_explainer"})
+    plan0 = client.get("/api/script/workspace").json()["scene_plan"]
+    step_ids = [s["step_id"] for ch in plan0["chapters"] for s in ch["steps"]]
+    assert all(s["scene"] is None for ch in plan0["chapters"] for s in ch["steps"])
+    handoff = client.post("/api/script/scenes/propose").json()["scene_handoff"]
+    for step_id in handoff["created"]:
+        assert client.post(f"/api/script/scenes/cr_scene_{step_id}/accept").status_code == 200
+    plan1 = client.get("/api/script/workspace").json()["scene_plan"]
+    for ch in plan1["chapters"]:
+        for s in ch["steps"]:
+            assert s["scene"] is not None and s["scene"]["confirmed"] is True
+            assert s["scene"]["type"] in ("statement", "flow")
+            assert s["scene"]["purpose"]
+
+
+def test_audio_stage_chapters_projection(client, tmp_path):
+    """C3：audio stage 附 chapters（audio_artifact/duration 只读透传）。"""
+    _build_production_chain(client, tmp_path)
+    audio = client.get("/api/script/workspace").json()["production"]["audio"]
+    assert audio["done"] is True
+    assert len(audio["chapters"]) >= 1
+    assert audio["chapters"][0]["audio_artifact"].startswith("audio/")
+    assert audio["chapters"][0]["duration"] > 0
+
+
+def test_media_serves_script_audio(client, tmp_path):
+    """C3：media 端点服务剧本工作区 audio/（试听文件服务）。"""
+    _build_production_chain(client, tmp_path)
+    r = client.get("/api/media/audio/artifacts/chapter_ch_01.mp3")
+    assert r.status_code == 200 and len(r.content) > 0

@@ -400,6 +400,10 @@ const SCRIPT_LABELS: Record<string, Record<string, string>> = {
   subtitle_style: { bottom: '底部', highlighted: '高亮', none: '无' },
   transition_style: { cut: '切', fade: '淡入淡出', slide: '滑动' },
   bgm_direction: { none: '无', ambient: '氛围', energetic: '活力', minimal: '极简' },
+  // C-081（Phase 1-C）：Scene Card Voice 字段（不进 SCRIPT_GROUPS——属 Scene Design 非创作方向网格）
+  voice_style: { warm: '亲切温暖', clear: '清晰专业', calm: '沉稳舒缓', energetic: '活力充沛' },
+  voice_speed: { slow: '慢速', medium: '中速', fast: '快速' },
+  voice_emotion: { neutral: '平静', calm: '沉稳', excited: '有感染力' },
 }
 const SCRIPT_GROUPS: [keyof typeof SCRIPT_LABELS, string][] = [
   ['audience_level', '受众'], ['tone', '语气'], ['pacing', '节奏'],
@@ -426,10 +430,11 @@ const CORR_TYPES: { key: 'subtitle_shift' | 'scene_duration_adjustment' | 'audio
 ]
 const fmtTime = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}.${Math.round((s % 1) * 10)}`
 
-type ScriptPreset = { preset_id: string; preset_version: number; source: string; display: { name: string }; narrative_direction: Record<string, string | boolean>; visual_direction: Record<string, string>; rendering_defaults: Record<string, string> }
+type ScriptPreset = { preset_id: string; preset_version: number; source: string; display: { name: string }; narrative_direction: Record<string, string | boolean>; visual_direction: Record<string, string>; rendering_defaults: Record<string, string>; voice_direction?: { style?: string; speed?: string; emotion?: string } }
 type ProductionStage = {
   done: boolean; version: number; stale: boolean
   content?: { timeline_ref?: { artifact: string; version: number }; composition?: { method: string; transition: string }; output?: { artifact: string; format: string }; duration?: number; chapters?: { chapter_id: string; render_ref: string }[] } | null
+  chapters?: { chapter_id: string; audio_artifact: string; duration: number }[]
   updated_at?: number | null
 }
 type CorrectionView = {
@@ -538,7 +543,7 @@ type ScriptProj = {
   scenes?: { confirmed: number; total: number }
   consistency: { rule: string; node_id: string; message: string }[]
   review: { chapter_id: string; title: string; nodes: { id: string; hook: string; payoff: string; narration_text: string; visual_goal: string; shot_plan: string }[] }[]
-  scene_plan: { chapters: { chapter_id: string; theme: string; steps: { step_id: string; title: string; type: string }[] }[] } | null
+  scene_plan: { chapters: { chapter_id: string; theme: string; steps: { step_id: string; title: string; type: string; scene?: { confirmed: boolean; type: string; purpose: string } | null }[] }[] } | null
   production: { audio: ProductionStage; timeline: ProductionStage; render: ProductionStage; final: ProductionStage }
   corrections: { pending: CorrectionView[]; applied: string[] }
   timeline: TimelineView
@@ -566,6 +571,23 @@ function ProgressStrip({ summary }: { summary: ProductionProgressSummary }) {
       </Tooltip>
     ))}
   </Paper>
+}
+
+// C-081（Phase 1-C）：字幕预览——timeline subtitle track 只读展示 + 条目定位（无编辑/无 Apply Patch）
+function SubtitlePreview({ timeline }: { timeline: TimelineView }) {
+  const [focus, setFocus] = useState<number | null>(null)
+  const sub = timeline.tracks?.find((t) => t.type === 'subtitle')
+  const items = sub?.items ?? []
+  if (!timeline.exists || items.length === 0) return <Typography variant="body2" color="text.secondary" sx={{ fontSize: 12.5 }}>timeline 生成后此处投影字幕（boundaries 派生，非 LLM）。</Typography>
+  return <Stack spacing={.6} sx={{ maxHeight: 260, overflowY: 'auto', pr: 1 }}>
+    {items.map((it, i) => (
+      <Paper key={`${it.start}-${i}`} onClick={() => setFocus(i)} variant="outlined"
+        sx={{ px: 1.4, py: .8, borderRadius: 2, cursor: 'pointer', borderColor: focus === i ? '#8c96ed' : '#e9ebf2', bgcolor: focus === i ? '#eef0ff' : '#fafbfe', display: 'flex', alignItems: 'center', gap: 1.2, '&:hover': { borderColor: '#8c96ed' } }}>
+        <Typography variant="caption" sx={{ fontSize: 10.5, color: '#626ed1', fontWeight: 700, flexShrink: 0, width: 98 }}>{fmtTime(it.start)} – {fmtTime(it.end)}</Typography>
+        <Typography variant="body2" sx={{ fontSize: 12, color: '#3f4659', flex: 1, minWidth: 0 }}>{it.text ?? it.ref}</Typography>
+      </Paper>
+    ))}
+  </Stack>
 }
 
 function ScriptWorkspaceView() {
@@ -1056,13 +1078,25 @@ function ScriptWorkspaceView() {
               <Box key={ch.chapter_id}>
                 <Typography sx={{ fontSize: 12.5, fontWeight: 800, color: '#5264c8', mb: .5 }}>{ch.chapter_id} · {ch.theme}</Typography>
                 <Stack spacing={.6}>
-                  {ch.steps.map((s) => (
-                    <Paper key={s.step_id} variant="outlined" sx={{ px: 1.4, py: 1, borderRadius: 2, borderColor: '#e9ebf2', bgcolor: '#fafbfe', display: 'flex', alignItems: 'center', gap: 1.2 }}>
-                      <Chip size="small" label={s.type} sx={{ bgcolor: '#eef0ff', color: '#5264c8', fontWeight: 700, fontSize: 9.5 }} />
-                      <Typography sx={{ fontSize: 12, fontWeight: 700, color: '#3f4659' }}>{s.step_id}</Typography>
-                      <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto', fontSize: 10 }}>Visual / Voice / Status</Typography>
-                    </Paper>
-                  ))}
+                  {ch.steps.map((s) => {
+                    const vd = proj.preset?.voice_direction
+                    const vis = proj.preset?.visual_direction
+                    return (
+                      <Paper key={s.step_id} variant="outlined" sx={{ px: 1.4, py: 1.2, borderRadius: 2, borderColor: s.scene?.confirmed ? '#cceedd' : '#e9ebf2', bgcolor: s.scene?.confirmed ? '#f6fcf8' : '#fafbfe' }}>
+                        <Stack direction="row" spacing={1} alignItems="center">
+                          <Chip size="small" label={s.type} sx={{ bgcolor: '#eef0ff', color: '#5264c8', fontWeight: 700, fontSize: 9.5 }} />
+                          <Typography sx={{ fontSize: 12, fontWeight: 700, color: '#3f4659', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 220 }}>{s.step_id} · {s.title}</Typography>
+                          <Chip size="small" label={s.scene?.confirmed ? '已确认' : '待确认'} sx={{ ml: 'auto', bgcolor: s.scene?.confirmed ? '#eaf8f1' : '#f3f5f8', color: s.scene?.confirmed ? '#16845b' : '#8a91a0', fontWeight: 700, fontSize: 9.5 }} />
+                        </Stack>
+                        <Stack direction="row" spacing={1.8} sx={{ mt: .8, flexWrap: 'wrap' }} useFlexGap>
+                          <Typography variant="caption" sx={{ fontSize: 10.5, color: '#6b7280' }}>Visual：<Box component="span" sx={{ fontWeight: 700, color: '#3f4659' }}>{s.scene ? `${sceneTypeLabels[s.scene.type] ?? s.scene.type}${vis?.illustration_style ? ` · ${plabel('illustration_style', vis.illustration_style)}` : ''}` : '—'}</Box></Typography>
+                          <Typography variant="caption" sx={{ fontSize: 10.5, color: '#6b7280' }}>Voice：<Box component="span" sx={{ fontWeight: 700, color: '#3f4659' }}>{vd?.style ? `${plabel('voice_style', vd.style)}${vd.speed ? ` · ${plabel('voice_speed', vd.speed)}` : ''}${vd.emotion ? ` · ${plabel('voice_emotion', vd.emotion)}` : ''}` : '—'}</Box></Typography>
+                          <Typography variant="caption" sx={{ fontSize: 10.5, color: '#6b7280' }}>Status：<Box component="span" sx={{ fontWeight: 700, color: s.scene?.confirmed ? '#16845b' : '#8a91a0' }}>{s.scene?.confirmed ? `Confirmed · ${sceneTypeLabels[s.scene.type] ?? s.scene.type}` : 'Inherited from Preset · 待 Proposal 确认'}</Box></Typography>
+                        </Stack>
+                        {s.scene?.purpose && <Typography variant="caption" sx={{ display: 'block', mt: .6, fontSize: 10.5, color: '#8a91a0', lineHeight: 1.5 }}>意图：{s.scene.purpose}</Typography>}
+                      </Paper>
+                    )
+                  })}
                 </Stack>
               </Box>
             ))}</Stack> : <Typography variant="body2" color="text.secondary">分镜编译完成后此处投影场景卡（Visual / Voice / Status）。</Typography>}
@@ -1087,6 +1121,19 @@ function ScriptWorkspaceView() {
                 return <Chip key={s.key} size="small" icon={s.icon} label={`${s.label} · ${tone.label}`} sx={{ bgcolor: tone.bg, color: tone.color, border: `1px solid ${tone.ring}`, fontWeight: 700, fontSize: 11, '& .MuiChip-icon': { color: 'inherit' } }} />
               })}
             </Stack>
+            {/* C-081（Phase 1-C）：音频试听——manifest 只读预览，无生成入口（Run Production Chain 是唯一生成入口） */}
+            {proj.production.audio.chapters && proj.production.audio.chapters.length > 0 && (
+              <Stack spacing={.8} sx={{ mt: 1.2 }}>
+                <Typography variant="caption" sx={{ fontSize: 10.5, color: '#8a91a0', fontWeight: 700 }}>音频试听 · 章节（只读预览）</Typography>
+                {proj.production.audio.chapters.map((c) => (
+                  <Paper key={c.chapter_id} variant="outlined" sx={{ px: 1.4, py: .8, borderRadius: 2, borderColor: '#e9ebf2', bgcolor: '#fafbfe', display: 'flex', alignItems: 'center', gap: 1.2 }}>
+                    <Typography sx={{ fontSize: 11.5, fontWeight: 700, color: '#3f4659', flexShrink: 0 }}>{c.chapter_id}</Typography>
+                    <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>{c.duration.toFixed(1)}s</Typography>
+                    <audio controls preload="none" src={`${BACKEND}/api/media/${c.audio_artifact}`} style={{ height: 28, flex: 1, minWidth: 0 }} />
+                  </Paper>
+                ))}
+              </Stack>
+            )}
             {(() => {
               const fin = proj.production.final
               const out = fin.content?.output
@@ -1118,6 +1165,17 @@ function ScriptWorkspaceView() {
                 </Stack>
               </Paper>
             })()}
+          </Paper>
+
+          {/* C-081（Phase 1-C）：字幕预览——只读展示 + Timeline Jump（定位），无编辑入口 */}
+          <Paper variant="outlined" sx={{ p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
+            <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+              <Box>
+                <Typography sx={{ fontWeight: 800 }}>字幕 · Subtitle Preview</Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>timeline subtitle track 只读投影——修改走时间事实修正（Correction Flow），此处无编辑。</Typography>
+              </Box>
+            </Stack>
+            <SubtitlePreview timeline={proj.timeline} />
           </Paper>
 
           {/* 生产状态（原 ⑥b：Final Video + Dependency Chain；AI 按钮收敛到 Assistant——C-076 ②） */}

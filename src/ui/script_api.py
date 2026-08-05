@@ -66,6 +66,21 @@ def _projection() -> dict:
     confirmed = len([a for a in ArtifactStore(str(ws)).all_artifacts()
                      if a.startswith("scene_")]) if total else 0
 
+    # C-081（Phase 1-C）：scene_plan 投影增强——每 step 附 scene 资产摘要
+    # （Scene Card 数据源；只读派生，不改写 scene_plan.json）
+    if plan:
+        from src.services.scene_handoff import confirmed_scene
+        _sc_store = ArtifactStore(str(ws))
+        for ch in plan.get("chapters", []):
+            for s in ch.get("steps", []):
+                doc = confirmed_scene(_sc_store, s["step_id"])
+                if doc:
+                    c = doc["content"]
+                    s["scene"] = {"confirmed": True, "type": c.get("type", ""),
+                                  "purpose": c.get("purpose", "")}
+                else:
+                    s["scene"] = None
+
     return {
         "exists": True,
         "workspace_dir": str(ws),
@@ -77,7 +92,7 @@ def _projection() -> dict:
         "review": review,
         "script": _read(ws / "planning" / "script.json"),
         "outline": _read(ws / "planning" / "outline.json"),
-        "scene_plan": _read(ws / "scenes" / "scene_plan.json"),
+        "scene_plan": plan,
         # M4-06B（C-047 ③）：生产链投影——done/stale 来自 Artifact 存在性
         # + 版本边纯计算（只读派生）；final 卡直读 final_artifact 元数据，
         # GUI 不重新拼事实（C-047 ①）
@@ -108,6 +123,15 @@ def _production_chain(workspace_dir: str) -> dict:
         "render": stage("render_execution"),
         "final": stage("final_artifact"),
     }
+    # C-081（Phase 1-C）：audio stage 附 chapters（试听数据源——manifest
+    # 只读透传 audio_artifact/duration；不含任何 generation 入口）
+    audio = store.read("audio_manifest")
+    if audio:
+        chain["audio"]["chapters"] = [{
+            "chapter_id": c.get("chapter_id", ""),
+            "audio_artifact": c.get("audio_artifact", ""),
+            "duration": c.get("duration", 0),
+        } for c in audio["content"].get("chapters", [])]
     final = store.read("final_artifact")
     if final:
         # 直读 artifact 元数据（快照）——不重新计算 duration / 不读上游
