@@ -35,7 +35,8 @@
 | A-025 | M6-00 Quality Intelligence Observation Contract（生产链质量事实观察层：Signal ≠ Score / Signal ≠ Decision / Report ≠ Correction / Analyzer 不改 Artifact / Signal 绑定事实来源 / 修复归 M5；不产生内容决策、不修改 Artifact、不替代 Human Correction） | 边界冻结（M6） | 模块管线（quality_signal / quality_report）/ UI（Quality Report Projection） | ✅ 已冻结（M6-00 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
 | A-026 | M6-01 Quality Signal Collection Contract（确定性事实传感器层：Provider 唯一生产入口 / 输入=Artifact Graph+Version Snapshot / Collector 只聚合不判断 / Signal 是 Artifact 不污染生产事实） | 边界冻结（M6） | 模块管线（quality_signal） | ✅ 已冻结（M6-01 Frozen Contract 2026-08-05；实现完成 98ba6c4，707 tests） |
 | A-027 | M6-02 Quality Report Projection Contract（Report = Signal 人类可读投影：不产生新质量事实 / 不改变 Signal 生命周期 / Report 是 snapshot 非动态查询 / Summary 是统计非评分） | 边界冻结（M6） | 模块管线（quality_signal）/ UI（Quality Dashboard） | ✅ 已冻结（M6-02 Frozen Contract 2026-08-05；实现完成 f15554a，714 tests） |
-| A-028 | M6-03 Quality Assisted Correction Proposal Contract（候选修正生成层：AI 解释问题并生成候选 Patch Proposal，不产生事实修改、不绕过 Human Confirm；Signal → AssistedProposal → Human Review → Correction Proposal → TimelinePatch） | 边界冻结（M6） | 模块管线（quality_signal）/ UI（Quality Dashboard） | ✅ 已冻结（M6-03 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
+| A-028 | M6-03 Quality Assisted Correction Proposal Contract（候选修正生成层：AI 解释问题并生成候选 Patch Proposal，不产生事实修改、不绕过 Human Confirm；Signal → AssistedProposal → Human Review → Correction Proposal → TimelinePatch） | 边界冻结（M6） | 模块管线（quality_signal）/ UI（Quality Dashboard） | ✅ 已冻结（M6-03 Frozen Contract 2026-08-05；实现完成 8cb39e7，727 tests） |
+| A-029 | M7-00 Production Intelligence Contract（生产智能层：不改变生产事实只投影——State Projection / Impact Analysis / Regeneration Plan（禁 apply 只 preview）/ Execution Approval（approvedBy=user 禁 ai）；AI 可读/解释/建议，不可 apply/approve/trigger） | 边界冻结（M7） | docs/PRODUCTION-INTELLIGENCE-M7-v0.1.md / 模块管线（production_intelligence） | ✅ 已冻结（M7-00 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
 
 ## 二、审计发现（三文档一致性审计，2026-08-03）
 
@@ -1603,6 +1604,60 @@ M6-01 第一批 Signal 范围（只做确定性规则，无 LLM）:
   D. 无 LLM 依赖（确定性模板映射；无 provider 调用）
 类型: 边界冻结（M6） | 涉及: 模块管线（quality_signal）/ UI
       （Quality Dashboard）| 状态: ✅ 已冻结（用户裁决 2026-08-05；
+      契约冻结，实现未开始）
+```
+
+**C-056 M7 Production Intelligence Boundary（用户裁决 2026-08-05）**
+
+```
+动机: M1~M6 已形成完整生产治理闭环（Intent → Generation → Artifact
+      Graph → Timeline Fact Layer → Quality Observation → Assisted
+      Proposal → Human Correction → New Artifact Version）——解决
+      的是"可控生产系统"，不是"自动视频编辑器"。M7 若直接叫
+      Automation，会重新引入 M3~M6 冻结的一切（AI 自动改 Timeline /
+      自动调 Scene / 自动重排 / 自动优化质量分数 / 自动生成 Patch），
+      破坏核心原则：AI 可以观察、可以建议，但不能成为事实来源。
+      故 M7 冻结为 Production Intelligence Layer（生产智能层），
+      不是 Automation Layer。生产能力已核查确认（2026-08-05）：
+      script → audio → timeline → render(ffmpeg) → final(video.mp4)
+      全链真实产物 + 727 tests——系统已跨过 AI Video Tool →
+      AI Assisted Production System 节点。
+定位: M7 不改变生产事实，只投影生产事实，让人和 AI 理解当前状态、
+      影响范围和下一步行动。
+核心边界:
+  1. M7-01 State Projection——不重新建状态系统，直接消费
+     ArtifactStore（stale_edges / is_stale / dependents，C-044 已
+     内置）；M7 不拥有状态；投影 {artifacts, staleArtifacts,
+     activePipeline}
+  2. M7-02 Impact Analysis——不是 change → execute，是 change →
+     impact graph；ImpactReport {sourceArtifactId, affectedArtifacts,
+     staleArtifacts, severity: local|pipeline|full}
+  3. M7-03 Regeneration Planning——plan 不是执行：禁 plan.apply()
+     只能 plan.preview()；RegenerationPlan steps[{stage, reason,
+     input[], output}]（Terraform plan 类比）
+  4. M7-04 Execution Approval——不创造新 runtime，复用已有
+     run_audio/run_timeline/run_render_execution/run_final_composition
+     （M4 checkpoint 门控 + 幂等）；M7 = Approval Event → existing
+     CLI/runtime；ExecutionApproval {planId, approvedBy: Literal
+     ["user"], approvedAt}——禁 approvedBy:"ai"（执行权永远属于用户）
+  5. AI 在 M7 的角色——可读取（State/Impact/Plan）、可解释（为什么
+     需要重新渲染）、可建议（建议执行 step 2-4）；不可 apply patch /
+     approve execution / trigger production
+决策记录（C-056-1~5）:
+  C-056-1 M7 is projection-only——避免智能层侵入事实生产链
+  C-056-2 M7 不拥有 Artifact 状态——ArtifactStore 是唯一事实源
+  C-056-3 Regeneration Plan 不等于 Automation——计划与执行分离
+  C-056-4 Execution Approval 是人工边界——保持 Human-in-the-loop
+  C-056-5 未来 Automation 只能作为 M8——权限 read graph / read
+      report / create proposal；NO APPLY
+契约文档: docs/PRODUCTION-INTELLIGENCE-M7-v0.1.md（M7-00 完整契约：
+      定位 / 三原则 / M6 边界 / M7-01~04 契约形状 / AI 角色 /
+      C-056-1~5 / 生产能力核查 / 实现顺序）
+后续实现顺序: M7-01 State Projection → M7-02 Impact Analysis →
+      M7-03 Regeneration Planning → M7-04 Execution Approval →
+      M8 Automation Exploration（未来，权限受限）
+类型: 边界冻结（M7） | 涉及: 模块管线（production_intelligence）/
+      UI（生产状态视图）| 状态: ✅ 已冻结（用户裁决 2026-08-05；
       契约冻结，实现未开始）
 ```
 
