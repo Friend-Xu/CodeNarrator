@@ -123,6 +123,29 @@ def _projection() -> dict:
                 "step_id": p.get("target", {}).get("step_id"),
             })
 
+    # A-041（Step 0）：Pending Actions 三件套——pending_modifications（C-083
+    # Mutation Proposal actionable pending）。Projection ≠ Domain Object：
+    # 只给 attention item（id/summary/source），full proposal 由 Mutation
+    # Area 按需加载（loadProposal(id)）。source 现状唯一入口为用户意图
+    # （经 Assistant 转发）；quality 来源后续由"创建修正任务"入口补充。
+    _t_store = ArtifactStore(str(ws))
+    _timeline_doc = _t_store.read("timeline")
+    _timeline_version = f"v{_timeline_doc['version']}" if _timeline_doc else ""
+    pending_modifications = []
+    for p in ProposalService(str(ws)).get_pending():
+        if p.get("type") == "modification":
+            pending_modifications.append({
+                "id": p["proposal_id"],
+                "type": "mutation_proposal",
+                "source": "user",
+                "status": "pending",
+                "target": {
+                    "artifact": p.get("target", {}).get("artifact_id", "script"),
+                    "timeline_version": _timeline_version,
+                },
+                "summary": p.get("change_summary", ""),
+            })
+
     return {
         "exists": True,
         "workspace_dir": str(ws),
@@ -139,6 +162,9 @@ def _projection() -> dict:
         "scene_plan": plan,
         # P1 #3：Scene Proposal 待确认列表（真实状态派生；Accept 后消失）
         "pending_scene_proposals": pending_scene_proposals,
+        # A-041（Step 0）：Mutation Proposal 待确认（attention item，非
+        # full proposal——Projection ≠ Domain Object）
+        "pending_modifications": pending_modifications,
         # M4-06B（C-047 ③）：生产链投影——done/stale 来自 Artifact 存在性
         # + 版本边纯计算（只读派生）；final 卡直读 final_artifact 元数据，
         # GUI 不重新拼事实（C-047 ①）
@@ -537,6 +563,51 @@ async def approve_modification(proposal_id: str):
     except KeyError as e:
         return JSONResponse({"ok": False, "error": f"未知提案: {e}"},
                             status_code=400)
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+@router.get("/modification/{proposal_id}")
+async def get_modification_proposal(proposal_id: str):
+    """A-041（Step 6）：full proposal 按需加载——Projection ≠ Domain Object：
+    pending_modifications 只含 attention item，明细由本端点提供（Mutation Area
+    的 ProposalDetail 数据源）。"""
+    try:
+        from src.services.proposal import ProposalService
+        svc = ProposalService(DEFAULT_WS_DIR)
+        p = svc.get(proposal_id)
+        if p.get("type") != "modification":
+            raise ValueError(f"非 modification 提案: {proposal_id}")
+        payload = p.get("payload", {}) if isinstance(p.get("payload"), dict) else {}
+        return {"ok": True, "proposal": {
+            "proposal_id": p["proposal_id"],
+            "status": p.get("status", "proposed"),
+            "change_summary": p.get("change_summary", ""),
+            **payload,
+        }}
+    except KeyError as e:
+        return JSONResponse({"ok": False, "error": f"未知提案: {e}"},
+                            status_code=400)
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+@router.post("/modification/{proposal_id}/reject")
+async def reject_modification(proposal_id: str):
+    """A-041（Step 6）：Human Decision——拒绝 Modification Proposal
+    （transition rejected，不产生任何事实变更）。"""
+    try:
+        from src.services.proposal import ProposalService
+        svc = ProposalService(DEFAULT_WS_DIR)
+        svc.transition(proposal_id, "rejected")
+        return _projection() | {"modification_reject": proposal_id}
+    except KeyError as e:
+        return JSONResponse({"ok": False, "error": f"未知提案: {e}"},
+                            status_code=400)
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
     except Exception as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 

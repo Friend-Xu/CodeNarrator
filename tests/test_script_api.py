@@ -499,6 +499,109 @@ def test_modification_propose_unresolved_returns_candidates(client, tmp_path):
     assert "proposal" not in j  # 无目标不产 Proposal
 
 
+def test_pending_modifications_projection(client, tmp_path, monkeypatch):
+    """A-041（Step 0）：pending_modifications 投影契约——
+    propose 后出现 attention item（字段形状冻结），approve 后消失；
+    Projection ≠ Domain Object（不含 full proposal 内容）。"""
+    monkeypatch.setattr("src.llm.factory.create_planning_provider",
+                        lambda: FakeLLM())
+    monkeypatch.setattr("src.ui.script_api._llm_available", lambda: True)
+    client.post("/api/script/workspace",
+                files={"file": ("perm.md", "# 权限模式\n\n六种模式。", "text/markdown")},
+                data={"preset": "technical_explainer"})
+
+    ws0 = client.get("/api/script/workspace").json()
+    assert ws0["pending_modifications"] == []  # 无提案 → 空列表
+
+    r = client.post("/api/script/modification/propose",
+                    json={"intent": "把 Agent 部分讲浅一点"})
+    assert r.status_code == 200
+    pid = r.json()["proposal"]["proposal_id"]
+
+    ws1 = client.get("/api/script/workspace").json()
+    items = ws1["pending_modifications"]
+    assert len(items) == 1
+    item = items[0]
+    # 字段形状冻结（GUI-Refactor-Plan §4）
+    assert item == {
+        "id": pid,
+        "type": "mutation_proposal",
+        "source": "user",
+        "status": "pending",
+        "target": {"artifact": "script", "timeline_version": ""},
+        "summary": "把 Agent 部分讲浅一点",
+    }
+    # Projection ≠ Domain Object：attention item 不含 candidate/impact 明细
+    assert "candidate" not in item and "expected_impact" not in item
+
+    acc = client.post(f"/api/script/modification/{pid}/approve")
+    assert acc.status_code == 200
+    ws2 = client.get("/api/script/workspace").json()
+    assert ws2["pending_modifications"] == []  # approve 后消失（响应即投影一致）
+
+
+def test_pending_modifications_with_timeline_version(client, tmp_path, monkeypatch):
+    """有 timeline 资产时 target.timeline_version 派生为 vN（受影响版本锚点）。"""
+    monkeypatch.setattr("src.llm.factory.create_planning_provider",
+                        lambda: FakeLLM())
+    monkeypatch.setattr("src.ui.script_api._llm_available", lambda: True)
+    from src.core.artifacts import ArtifactStore
+    client.post("/api/script/workspace",
+                files={"file": ("perm.md", "# 权限模式\n\n六种模式。", "text/markdown")},
+                data={"preset": "technical_explainer"})
+    # 手工落 timeline 资产（v2），验证版本派生
+    store = ArtifactStore(str(tmp_path / "script_ws"))
+    store.write("timeline", {"tracks": []})   # v1
+    store.write("timeline", {"tracks": []})   # v2
+
+    client.post("/api/script/modification/propose",
+                json={"intent": "把 Agent 部分讲浅一点"})
+    ws = client.get("/api/script/workspace").json()
+    item = ws["pending_modifications"][0]
+    assert item["target"]["timeline_version"] == "v2"
+
+
+def test_modification_get_full_proposal(client, tmp_path, monkeypatch):
+    """A-041（Step 6）：GET full proposal 按需加载（Projection ≠ Domain Object）。"""
+    monkeypatch.setattr("src.llm.factory.create_planning_provider",
+                        lambda: FakeLLM())
+    monkeypatch.setattr("src.ui.script_api._llm_available", lambda: True)
+    client.post("/api/script/workspace",
+                files={"file": ("perm.md", "# 权限模式\n\n六种模式。", "text/markdown")},
+                data={"preset": "technical_explainer"})
+    r = client.post("/api/script/modification/propose",
+                    json={"intent": "把 Agent 部分讲浅一点"})
+    pid = r.json()["proposal"]["proposal_id"]
+
+    g = client.get(f"/api/script/modification/{pid}")
+    assert g.status_code == 200
+    p = g.json()["proposal"]
+    assert p["proposal_id"] == pid
+    assert p["change_intent"] == "把 Agent 部分讲浅一点"  # full proposal 含明细
+    assert "candidate" in p and "expected_impact" in p
+
+
+def test_modification_reject_transitions(client, tmp_path, monkeypatch):
+    """A-041（Step 6）：reject → transition rejected，不产生事实变更；投影消失。"""
+    monkeypatch.setattr("src.llm.factory.create_planning_provider",
+                        lambda: FakeLLM())
+    monkeypatch.setattr("src.ui.script_api._llm_available", lambda: True)
+    client.post("/api/script/workspace",
+                files={"file": ("perm.md", "# 权限模式\n\n六种模式。", "text/markdown")},
+                data={"preset": "technical_explainer"})
+    r = client.post("/api/script/modification/propose",
+                    json={"intent": "把 Agent 部分讲浅一点"})
+    pid = r.json()["proposal"]["proposal_id"]
+
+    rej = client.post(f"/api/script/modification/{pid}/reject")
+    assert rej.status_code == 200
+    assert rej.json()["modification_reject"] == pid
+    ws = client.get("/api/script/workspace").json()
+    assert ws["pending_modifications"] == []  # 拒绝后从 attention 消失
+    # 未知提案 → 400
+    assert client.post("/api/script/modification/nonexist/reject").status_code == 400
+
+
 def test_modification_approve_applies_and_bumps_version(client, tmp_path, monkeypatch):
     """M3/M4/M6：Approval 后候选落盘 → script v2（v1 快照 immutable），内容变化。"""
     monkeypatch.setattr("src.llm.factory.create_planning_provider",
