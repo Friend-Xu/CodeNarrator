@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from src.agent import mcp_server as tools
 from src.core.artifacts import ArtifactStore
 from src.modules.agent_context.api import router as agent_router
+from src.modules.agent_review.api import router as review_router
 from src.modules.explanation.api import router as explanation_router
 from src.ui.events import _events, _subscribers, emit
 from src.ui.script_api import router as script_router
@@ -40,6 +41,8 @@ app.include_router(script_router)
 app.include_router(agent_router)
 # M8-02（A-036/C-064）：Production Explanation（即时解释；无 action/recommendation）
 app.include_router(explanation_router)
+# M8-03（A-037/C-065~067）：Conversational Review（无状态；action 只进治理）
+app.include_router(review_router)
 
 # 后台知识提取：素材收集立即返回，LLM 提取不阻塞 GUI（②知识卡显示"提取中"）
 _extraction_tasks: dict[str, asyncio.Task] = {}  # material_id -> task（内存态，重启丢失）

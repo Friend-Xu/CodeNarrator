@@ -478,6 +478,15 @@ type ExplanationView = {
   evidence: { source: string; ref: string; detail: string }[]
   narrative: string
 }
+// M8-03（C-066）：AgentResponse——受治理生产审查的对话响应
+type AgentResponseView = {
+  response_version: string
+  type: 'explanation' | 'summary' | 'context_view' | 'action_request'
+  context_ref: Record<string, unknown>
+  content: string
+  related_refs: { source: string; ref: string; detail?: string }[]
+}
+type ChatMsg = { role: 'user' | 'assistant'; content: string; resp?: AgentResponseView }
 type ScriptProj = {
   exists: boolean; workspace_dir: string
   preset: ScriptPreset | null
@@ -522,6 +531,9 @@ function ScriptWorkspaceView() {
   const [agentCtx, setAgentCtx] = useState<AgentContextView | null>(null)
   // M8-02（C-064）：Explanation 对话框（生产事实解释，无 action/recommendation）
   const [explanation, setExplanation] = useState<ExplanationView | null>(null)
+  // M8-03（C-065~067）：Production Assistant 会话（前端 state，关闭即丢——F6/F7）
+  const [chat, setChat] = useState<ChatMsg[]>([])
+  const [chatInput, setChatInput] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
   const load = useCallback(async () => {
     try { const r = await fetch(`${BACKEND}/api/script/workspace`); if (r.ok) setProj(await r.json()) } catch { /* 后端不可达 */ }
@@ -765,6 +777,24 @@ function ScriptWorkspaceView() {
       if (j.explanation_version) setExplanation(j)
       else setNotice(j.error ?? '解释失败')
     } catch { setNotice('后端不可达：解释失败') }
+    setBusy(null)
+  }
+  // M8-03（C-065~067）：对话——无状态（不持久化）；action_request 只进治理 UI
+  const sendMessage = async () => {
+    const msg = chatInput.trim()
+    if (!msg || busy !== null) return
+    setChatInput('')
+    setChat((c) => [...c, { role: 'user', content: msg }])
+    setBusy('chat')
+    try {
+      const r = await fetch(`${BACKEND}/api/agent/conversation`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: msg }),
+      })
+      const j = await r.json()
+      if (j.response_version) setChat((c) => [...c, { role: 'assistant', content: j.content, resp: j }])
+      else setChat((c) => [...c, { role: 'assistant', content: j.error ?? '请求失败' }])
+    } catch { setChat((c) => [...c, { role: 'assistant', content: '后端不可达' }]) }
     setBusy(null)
   }
   // M7-04（C-060）：人工授权门——approval 创建 + 批准/拒绝（F3 user only）
@@ -1056,6 +1086,47 @@ function ScriptWorkspaceView() {
                 </Paper>
               </Stack>
             </>}
+      </Paper>
+
+      {/* ⑥d Production Assistant（M8-03，C-065~067：受治理生产审查的对话接口——AI 只能推动治理链不能替代治理链） */}
+      <Paper variant="outlined" sx={{ mt: 2, p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.2 }}>
+          <Box>
+            <Typography sx={{ fontWeight: 800 }}>Production Assistant</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>受治理生产审查对话（非 ChatGPT）——会话仅前端临时状态（关闭即丢）；动作请求只打开既有治理 UI（Approval/Plan），AI 不执行。</Typography>
+          </Box>
+        </Stack>
+        <Stack spacing={1} sx={{ maxHeight: 260, overflowY: 'auto', mb: 1.2 }}>
+          {chat.length === 0 && <Typography variant="body2" color="text.secondary">询问生产状态（"当前什么状态？"）或解释（"为什么最终视频需要重新生成？"）——动作请求（"重新生成"）只进入治理链。</Typography>}
+          {chat.map((m, i) => (
+            <Paper key={i} variant="outlined" sx={{ p: 1.4, borderRadius: 2.5, borderColor: m.role === 'user' ? '#dfe3ff' : '#e9ebf2', bgcolor: m.role === 'user' ? '#f4f5ff' : '#fbfcff', alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start', maxWidth: '88%' }}>
+              <Stack direction="row" spacing={.8} alignItems="center" sx={{ mb: .4 }}>
+                <Chip size="small" label={m.role === 'user' ? 'User' : `Assistant${m.resp ? ` · ${m.resp.type}` : ''}`} sx={{ bgcolor: m.role === 'user' ? '#eef0ff' : '#f3f5f8', color: m.role === 'user' ? '#5264c8' : '#6b7280', fontWeight: 700, fontSize: 10 }} />
+              </Stack>
+              <Typography variant="body2" sx={{ fontSize: 12.5, whiteSpace: 'pre-wrap', color: '#3f4659' }}>{m.content}</Typography>
+              {m.resp?.related_refs && m.resp.related_refs.length > 0 && <Stack direction="row" spacing={.6} flexWrap="wrap" useFlexGap sx={{ mt: .8 }}>
+                {m.resp.related_refs.map((r, j) => <Chip key={j} size="small" label={`${r.source} · ${r.ref}`} sx={{ bgcolor: '#eef0ff', color: '#5264c8', fontWeight: 700, fontSize: 9.5 }} />)}
+              </Stack>}
+              {m.resp?.type === 'action_request' && (
+                <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+                  {/* C-066 F5：Action 只进治理 UI（[Open Regeneration Approval] → M7-04）；无执行按钮 */}
+                  <Button size="small" variant="contained" startIcon={busy === 'plan' ? <CircularProgress size={12} color="inherit" /> : <CheckRounded />} onClick={runPlan} disabled={busy !== null} sx={{ bgcolor: '#626ed1', fontSize: 11.5 }}>Open Regeneration Approval</Button>
+                </Stack>
+              )}
+              {m.resp?.type === 'explanation' && (
+                <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+                  <Button size="small" variant="outlined" onClick={runImpact} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1', fontSize: 11.5 }}>View Impact</Button>
+                  <Button size="small" variant="outlined" onClick={runPlan} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1', fontSize: 11.5 }}>View Plan</Button>
+                </Stack>
+              )}
+            </Paper>
+          ))}
+          {busy === 'chat' && <Typography variant="caption" color="text.secondary">思考中…</Typography>}
+        </Stack>
+        <Stack direction="row" spacing={1}>
+          <TextField size="small" fullWidth value={chatInput} onChange={(e) => setChatInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') sendMessage() }} placeholder="询问生产状态 / 为什么需要重新生成？ / 重新生成…" sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2.5 } }} />
+          <Button variant="contained" startIcon={busy === 'chat' ? <CircularProgress size={13} color="inherit" /> : <SendRounded />} onClick={sendMessage} disabled={busy !== null || !chatInput.trim()} sx={{ bgcolor: '#626ed1' }}>发送</Button>
+        </Stack>
       </Paper>
 
       {/* ⑦ 时间事实修正 · Correction Review（M5-04，C-051：Patch 人工生成入口，非编辑器） */}
