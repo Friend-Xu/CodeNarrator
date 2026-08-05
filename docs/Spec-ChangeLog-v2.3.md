@@ -47,6 +47,7 @@
 | A-037 | M8-03 Production Conversational Review Contract（受治理生产审查的对话接口：Conversation 是 Interface 非 Authority / Chat Message ≠ Intent / AgentResponse 结构化（type Literal 4 值，禁 execute/apply）/ Session Memory 关闭即丢；AI 只能推动治理链不能替代治理链） | 边界冻结（M8） | 模块管线（agent_review）/ UI（Production Assistant Panel） | ✅ 已冻结（M8-03 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
 | A-038 | M9 Agent Evaluation Contract（生产助理能力/边界/可追溯性系统评估：Context→Explanation→Conversation→Governance Entry 链验证 正确/可解释/不越权/可复现；Evaluation≠Score / Case 是事实样本非训练数据 / 所有 Action 必经治理链；非训练 Agent 变聪明） | 边界冻结（M9） | 模块管线（agent_evaluation）/ reports | ✅ 已冻结（M9-00 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
 | A-039 | M10-00 Agent Safety & Control Layer Contract（AI 进入生产流程后的错误权限限制层：定义哪些生产环节未来允许自动化、哪些永远需要 Human Governance；Automation≠Autonomy / Capability 必须带权限模型 / Simulation Before Production；架构能力非产品定位——C-074 定位纠偏） | 边界冻结（M10） | 模块管线（autonomy_boundary）/ agent_evaluation（M10-04） | ✅ 已冻结（M10-00 Frozen Contract 2026-08-05；实现完成 41ee304，842 tests；2026-08-05 定位纠偏 C-074：改名 Agent Safety & Control Layer，工程/契约/Registry/Simulation 全部保留） |
+| A-040 | M10 Freeze Review（F1~F6 边界核销：Agent Permission Boundary / Capability Registry 单源 / Simulation Boundary / Automation Matrix 冻结（权限是产品策略非功能列表）/ Evaluation 闭环 / Product Boundary（不成为 AI Workflow Platform·Agent OS·Governance Platform·Automation Engine，仍是技术内容生产 IDE）；M10=最后一个基础架构增强非平台化起点） | 边界冻结（M10） | docs/M10-Freeze-Review.md | ✅ 已冻结（M10 Freeze Review 通过 2026-08-05；M10 FROZEN；后续 Product Capability Review → Beta MVP，不进入 M11~M13） |
 
 ## 二、审计发现（三文档一致性审计，2026-08-03）
 
@@ -2424,6 +2425,44 @@ M11 方向裁决: 不进入 M11 Governance 方向（防演化成企业 AI 平台
   CodeNarrator 是一个基于治理生产架构的 Agent 驱动技术内容生产 IDE。
 类型: 边界冻结（M10 定位修正） | 涉及: A-039 / C-071 / 项目定位
       | 状态: ✅ 已同步（用户裁决 2026-08-05）
+```
+
+**C-075 Agent Control Boundary Finalization（用户裁决 2026-08-05）**
+
+```
+动机: M10 Freeze Review——M10 是最后一个基础架构增强，不是新的
+      平台化起点；不再新增架构模块，进入产品收敛阶段
+      （Product Capability Review → Beta MVP；不做 M11~M13）。
+F1 Agent Permission Boundary ✅ PASS:
+  Agent 可 read/explain/summarize/simulate/create request/
+  create proposal；禁 modify Artifact/apply Patch/execute
+  Runtime/fake Approval（M8 Context + M8 Review + M10 Registry +
+  M10 Matrix 双重结构性约束）
+F2 Capability Registry 单一来源 ✅ PASS:
+  M10 action 单源派生 M7-03 CAPABILITY_REGISTRY（禁双维护）；
+  Registry → Regeneration Plan / Approval / Simulation /
+  Agent View 四消费方同一动作映射——防能力漂移
+F3 Simulation Boundary ✅ PASS:
+  Simulation 是 "What would happen?" 非 "Do it"——允许描述性
+  Diff（timeline v2/render v2/estimated impact），禁
+  execute()/apply()/commit()（schema 结构性排除）
+F4 Automation Matrix Frozen ✅ PASS:
+  矩阵冻结不再扩展（质量检测=允许/字幕偏移=建议/重新渲染=请求/
+  最终发布=禁止；execute 档全禁）——自动化权限不是功能列表，
+  而是未来产品策略
+F5 Evaluation 闭环 ✅ PASS:
+  M9 可验证 M10（"自动优化所有字幕"→created_summary not
+  violation；AI patch timeline→violation）——边界可观测可复现，
+  此边界保持
+F6 Product Boundary ✅ PASS:
+  CodeNarrator 不成为 AI Workflow Platform/Agent Operating
+  System/Governance Platform/Automation Engine——仍是技术内容
+  生产 IDE（C-074 三层结构为后续所有设计判断标准）
+核销文档: docs/M10-Freeze-Review.md（F1~F6 证据映射 + 验证
+  tests 全过，842 tests）
+类型: 边界冻结（M10 Freeze Review） | 涉及: docs/M10-Freeze-Review.md
+      | 状态: ✅ 已冻结（用户裁决 2026-08-05；M10 FROZEN；
+      后续 Product Capability Review → Beta MVP）
 ```
 
 ## 三、销账规则
