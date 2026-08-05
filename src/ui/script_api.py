@@ -476,6 +476,32 @@ def production_state():
     return project_state(DEFAULT_WS_DIR)
 
 
+@router.get("/production/impact")
+def impact_reports():
+    """M7-02（C-058 ⑦）：已归档 Impact 快照（只读投影）。"""
+    from src.modules.production_intelligence import list_impact_reports
+    return {"reports": list_impact_reports(DEFAULT_WS_DIR)}
+
+
+@router.post("/production/impact/analyze")
+async def impact_analyze(body: dict):
+    """M7-02（C-058）：source artifact 变化 → 受影响范围投影。
+
+    解释性视图（不决定生产动作——无 /apply /regenerate 端点，
+    F4）；快照追加归档 runtime/impact_reports/（不注册 ArtifactStore，
+    F1）；direct/transitive 完全由依赖边推导（F2/F3）。
+    """
+    from src.modules.production_intelligence import analyze_impact
+    try:
+        src = str(body.get("source_artifact", {}).get("type", ""))
+        report = await asyncio.to_thread(analyze_impact, DEFAULT_WS_DIR, src)
+        return report
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
 @router.post("/correction/reject")
 async def correction_reject(body: dict):
     """M5-04 reject：不产生变更（Proposal 状态 rejected，C-051 ⑤）。"""

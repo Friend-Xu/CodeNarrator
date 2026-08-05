@@ -437,6 +437,14 @@ type ProductionStateView = {
     stale_reason: { source: string; source_version: string } | null
   }[]
 }
+// M7-02（C-058）：Impact Report——影响范围解释性投影（不决定生产动作）
+type ImpactReportView = {
+  report_id: string
+  impact_report_version: string
+  source: { artifact: string; version: string }
+  affected: { artifact: string; version: string; impact: 'direct' | 'transitive' }[]
+  unaffected: { artifact: string; version: string }[]
+}
 type ScriptProj = {
   exists: boolean; workspace_dir: string
   preset: ScriptPreset | null
@@ -473,6 +481,8 @@ function ScriptWorkspaceView() {
   const [qcContext, setQcContext] = useState<QualitySignalView | null>(null)
   // M7-01（C-057）：Production State 投影（只读；独立拉取，不塞 workspace 轮询）
   const [prodState, setProdState] = useState<ProductionStateView | null>(null)
+  // M7-02（C-058）：Impact 对话框（解释性视图，无执行动作）
+  const [impactReport, setImpactReport] = useState<ImpactReportView | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const load = useCallback(async () => {
     try { const r = await fetch(`${BACKEND}/api/script/workspace`); if (r.ok) setProj(await r.json()) } catch { /* 后端不可达 */ }
@@ -656,6 +666,20 @@ function ScriptWorkspaceView() {
     } catch { /* 后端不可达 */ }
   }
   useEffect(() => { if (proj?.exists) fetchProdState() }, [proj?.exists])
+  // M7-02（C-058）：Impact 分析（source = timeline，当前 stale 源；只解释不执行）
+  const runImpact = async () => {
+    setBusy('impact')
+    try {
+      const r = await fetch(`${BACKEND}/api/script/production/impact/analyze`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source_artifact: { type: 'timeline', ref: 'timeline' } }),
+      })
+      const j = await r.json()
+      if (j.report_id) setImpactReport(j)
+      else setNotice(j.error ?? '影响分析失败')
+    } catch { setNotice('后端不可达：影响分析失败') }
+    setBusy(null)
+  }
 
   // Intent Diff：当前预设 vs 候选预设（字段差投影，非第二事实源）
   const diffRows = (() => {
@@ -875,8 +899,8 @@ function ScriptWorkspaceView() {
                 })}
               </Stack>
               <Stack direction="row" spacing={1} sx={{ mt: 1.4 }}>
-                {/* C-057 F5：只能查看（M7-02/03 待实现占位）；无 Regenerate/Apply/Fix */}
-                <Button size="small" variant="outlined" onClick={() => setNotice('Impact Analysis（M7-02）待实现——状态投影已完成。')} sx={{ borderColor: '#dfe2f2', color: '#626ed1', fontSize: 12 }}>View Impact</Button>
+                {/* C-057 F5 / C-058 ⑥：只能查看（Impact 已实现；Regeneration Plan 待 M7-03）；无 Regenerate/Apply/Fix */}
+                <Button size="small" variant="outlined" startIcon={busy === 'impact' ? <CircularProgress size={12} color="inherit" /> : <AutoAwesomeRounded />} onClick={runImpact} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1', fontSize: 12 }}>{busy === 'impact' ? '分析中…' : 'View Impact'}</Button>
                 <Button size="small" variant="outlined" onClick={() => setNotice('Regeneration Planning（M7-03）待实现——计划不是执行（禁 plan.apply）。')} sx={{ borderColor: '#dfe2f2', color: '#626ed1', fontSize: 12 }}>View Regeneration Plan</Button>
               </Stack>
             </>}
@@ -1073,6 +1097,48 @@ function ScriptWorkspaceView() {
       <DialogActions>
         <Button onClick={() => setQcContext(null)}>关闭</Button>
         <Button variant="contained" onClick={() => { setCorrType('subtitle_shift'); setCorrTarget(''); setCorrDelta(0); setCorrPreview(null); setCorrOpen(true); setQcContext(null) }} sx={{ bgcolor: '#626ed1' }}>Open Correction（M5 Review）</Button>
+      </DialogActions>
+    </Dialog>
+
+    {/* M7-02（C-058 ⑥）：Impact Analysis 对话框——解释性视图（无 Regenerate/Fix/Apply） */}
+    <Dialog open={impactReport !== null} onClose={() => setImpactReport(null)} fullWidth maxWidth="sm">
+      <DialogTitle>Impact Analysis<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>影响范围解释性投影 · 不决定生产动作</Box></DialogTitle>
+      <DialogContent>
+        {impactReport && <Stack spacing={1.4}>
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+            <Chip size="small" label={`Changed: ${impactReport.source.artifact} ${impactReport.source.version}`} sx={{ bgcolor: '#eef0ff', color: '#5264c8', fontWeight: 700, fontSize: 10.5 }} />
+            <Typography variant="caption" color="text.secondary">{impactReport.report_id} · snapshot</Typography>
+          </Stack>
+          <Box>
+            <Typography sx={{ fontWeight: 800, fontSize: 12.5, mb: .6 }}>Affected</Typography>
+            <Stack spacing={.5}>
+              {impactReport.affected.length === 0 && <Typography variant="body2" color="text.secondary" sx={{ fontSize: 12.5 }}>无下游依赖。</Typography>}
+              {impactReport.affected.map((a) => (
+                <Paper key={`${a.artifact}-${a.impact}`} variant="outlined" sx={{ px: 1.4, py: .8, borderRadius: 2, borderColor: a.impact === 'direct' ? '#f7dfac' : '#e9ebf2', bgcolor: a.impact === 'direct' ? '#fffaf0' : '#fafbfe', display: 'flex', alignItems: 'center', gap: 1.2 }}>
+                  <WarningAmberRounded sx={{ fontSize: 14, color: '#b56b11' }} />
+                  <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#3f4659', flex: 1 }}>{a.artifact} {a.version}</Typography>
+                  <Chip size="small" label={a.impact === 'direct' ? 'direct dependency' : 'transitive'} sx={{ bgcolor: a.impact === 'direct' ? '#fff0d9' : '#f3f5f8', color: a.impact === 'direct' ? '#8a5a10' : '#6b7280', fontWeight: 700, fontSize: 10 }} />
+                </Paper>
+              ))}
+            </Stack>
+          </Box>
+          <Box>
+            <Typography sx={{ fontWeight: 800, fontSize: 12.5, mb: .6 }}>Unaffected</Typography>
+            <Stack direction="row" spacing={.6} flexWrap="wrap" useFlexGap>
+              {impactReport.unaffected.length === 0 && <Typography variant="body2" color="text.secondary" sx={{ fontSize: 12.5 }}>无。</Typography>}
+              {impactReport.unaffected.map((a) => <Chip key={a.artifact} size="small" label={`${a.artifact} ${a.version}`} sx={{ bgcolor: '#eaf8f1', color: '#16845b', fontWeight: 700, fontSize: 10.5 }} />)}
+            </Stack>
+          </Box>
+          <Divider />
+          <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>Report（快照 · runtime/impact_reports/）</Typography>
+          <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2.5, bgcolor: '#fbfcff', borderColor: '#e5e8f0' }}>
+            <Typography variant="body2" component="pre" sx={{ fontSize: 11.5, whiteSpace: 'pre-wrap', wordBreak: 'break-all', m: 0, color: '#3d4356' }}>{JSON.stringify(impactReport, null, 2)}</Typography>
+          </Paper>
+        </Stack>}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={() => setImpactReport(null)}>关闭</Button>
+        <Button variant="contained" onClick={() => setImpactReport(null)} sx={{ bgcolor: '#626ed1' }}>Export Report</Button>
       </DialogActions>
     </Dialog>
 
