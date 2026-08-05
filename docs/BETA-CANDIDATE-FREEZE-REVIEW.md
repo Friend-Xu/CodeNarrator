@@ -4,6 +4,46 @@
 - 基线：c822d12（C-085 Status Truthfulness）
 - 状态：Beta Candidate 冻结清单确认（C-077 ~ C-085 全部 ✅）
 
+## v0.1 Freeze 批准（用户裁决 2026-08-06，Run #005 PASS）
+
+```
+Run #005: PASS
+CodeNarrator: Beta Candidate v0.1
+Decision: FREEZE APPROVED
+```
+
+### Included（冻结）
+
+- Pipeline：Import / Story / Scene / Production / Modification / Deliver
+- 核心原则：Proposal before mutation / Human accept boundary / Version
+  preserved / Difference explainable / Runtime observable
+
+### 不冻结（Post-Beta）
+
+| 项目 | 原因 |
+|------|------|
+| P1 #3 Accept 后刷新 | UX 缺陷，不影响闭环 |
+| P1 #4 Render Version Semantics | 需要 ADR 定义 |
+| P2 空态优化 | 产品 polish |
+| 工程术语隐藏 | UX polish |
+| type hygiene | 工程质量 |
+
+### 后续路线（冻结）
+
+```
+ADR-001 Artifact Version & Render Semantics（设计 → 审查）
+    ↓
+P1 #3 Accept 状态一致性
+    ↓
+P2 UX 清理
+    ↓
+Type Hygiene
+```
+
+> 最高价值工作顺序：版本语义 > Accept 一致性 > UX 清理 > Type Hygiene。
+> 版本语义不冻结，Timeline Patch / Render Cache / Resume / Export Runtime
+> 都会出现漂移。
+
 ## 1. Beta 必须已完成
 
 | 能力 | 契约 | 证据 |
