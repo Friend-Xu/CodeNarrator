@@ -8,7 +8,7 @@ import {
   AddPhotoAlternateRounded, AddRounded, ArrowDropDownRounded, AutoAwesomeRounded,
   CheckCircleRounded, CheckRounded, ChevronRightRounded, CloseRounded,
   DeleteOutlineRounded, DescriptionRounded, EditNoteRounded, ErrorOutlineRounded, FolderOpenRounded,
-  GraphicEqRounded, ImageRounded, InfoRounded, LayersRounded, MenuBookRounded, NotificationsNoneRounded,
+  GraphicEqRounded, HelpOutlineRounded, ImageRounded, InfoRounded, LayersRounded, MenuBookRounded, NotificationsNoneRounded,
   PlayArrowRounded, PsychologyRounded, SendRounded, SmartToyRounded,
   SubtitlesRounded, TaskAltRounded, VideoCameraBackRounded, VisibilityRounded,
   WarningAmberRounded,
@@ -426,6 +426,17 @@ type AssistedProposalView = {
   generated_from: { model: string }
   status: 'generated' | 'accepted_for_review' | 'dismissed'
 }
+// M7-01（C-057）：Production State Projection——Artifact Graph 状态的人类可读投影
+type ProductionStateView = {
+  projection_version: string
+  workspace: string
+  generated_at: string
+  artifacts: {
+    type: string; ref: string; version: string
+    state: 'current' | 'stale' | 'missing' | 'unknown'
+    stale_reason: { source: string; source_version: string } | null
+  }[]
+}
 type ScriptProj = {
   exists: boolean; workspace_dir: string
   preset: ScriptPreset | null
@@ -460,6 +471,8 @@ function ScriptWorkspaceView() {
   const [corrPreview, setCorrPreview] = useState<{ before: { start: number; end: number }; after: { start: number; end: number }; base_version: number } | null>(null)
   // M6-02（C-054）：Quality Dashboard——Open Context 只查看 signal 证据（不产生事实）
   const [qcContext, setQcContext] = useState<QualitySignalView | null>(null)
+  // M7-01（C-057）：Production State 投影（只读；独立拉取，不塞 workspace 轮询）
+  const [prodState, setProdState] = useState<ProductionStateView | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const load = useCallback(async () => {
     try { const r = await fetch(`${BACKEND}/api/script/workspace`); if (r.ok) setProj(await r.json()) } catch { /* 后端不可达 */ }
@@ -635,6 +648,14 @@ function ScriptWorkspaceView() {
     return p.proposal_type
   }
   const proposalStatusLabel: Record<string, string> = { generated: '待处理', accepted_for_review: '审查中', dismissed: '已忽略' }
+  // M7-01（C-057）：生产状态投影（只读 GET；无执行端点——F5）
+  const fetchProdState = async () => {
+    try {
+      const r = await fetch(`${BACKEND}/api/script/production/state`)
+      if (r.ok) setProdState(await r.json())
+    } catch { /* 后端不可达 */ }
+  }
+  useEffect(() => { if (proj?.exists) fetchProdState() }, [proj?.exists])
 
   // Intent Diff：当前预设 vs 候选预设（字段差投影，非第二事实源）
   const diffRows = (() => {
@@ -800,6 +821,65 @@ function ScriptWorkspaceView() {
             </Stack>
           </Paper>
         })()}
+      </Paper>
+
+      {/* ⑥b 生产状态 · Production State（M7-01，C-057：Artifact Graph 状态的人类可读投影，不产生状态） */}
+      <Paper variant="outlined" sx={{ mt: 2, p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.2 }}>
+          <Box>
+            <Typography sx={{ fontWeight: 800 }}>生产状态 · Production State</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>Artifact Graph 当前状态的人类可读投影（state ≠ quality；只读视图，无执行动作——执行入口在媒体生产链）。</Typography>
+          </Box>
+          <Button size="small" variant="outlined" onClick={fetchProdState} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>刷新</Button>
+        </Stack>
+        {!prodState
+          ? <Typography variant="body2" color="text.secondary">无工作区或投影不可用。</Typography>
+          : <>
+              {(() => {
+                const fin = prodState.artifacts.find((a) => a.type === 'final_artifact')
+                const staleChain = prodState.artifacts.filter((a) => a.state === 'stale')
+                const finTone = fin?.state === 'current' ? { color: '#16845b', bg: '#eaf8f1', ring: '#cceedd', label: 'Current' }
+                  : fin?.state === 'stale' ? { color: '#b56b11', bg: '#fff7e8', ring: '#f7dfac', label: 'Stale' }
+                  : { color: '#9aa1b1', bg: '#f3f5f8', ring: '#e3e7ee', label: fin?.state === 'missing' ? 'Missing' : 'Unknown' }
+                return <Paper variant="outlined" sx={{ p: 1.8, borderRadius: 3, borderColor: finTone.ring, bgcolor: fin?.state === 'stale' ? '#fffaf0' : fin?.state === 'current' ? '#f6fcf9' : '#fafbfe', mb: 1.5 }}>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={1}>
+                    <Box>
+                      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                        <Typography sx={{ fontWeight: 800, fontSize: 13.5 }}>Final Video</Typography>
+                        <StatusChip label={finTone.label} tone={fin?.state === 'current' ? 'success' : fin?.state === 'stale' ? 'warning' : 'neutral'} />
+                        {fin?.version && <Typography variant="caption" color="text.secondary">{fin.version}</Typography>}
+                      </Stack>
+                      {fin?.state === 'stale' && fin.stale_reason
+                        ? <Typography variant="body2" color="text.secondary" sx={{ mt: .4, fontSize: 12.5 }}>
+                            Reason: {fin.stale_reason.source} changed（{fin.stale_reason.source_version} → 当前）　·　Needs: {staleChain.filter((a) => a.type !== 'final_artifact').map((a) => a.type).join(' · ') || 'render execution · composition'}
+                          </Typography>
+                        : <Typography variant="body2" color="text.secondary" sx={{ mt: .4, fontSize: 12.5 }}>{fin?.state === 'current' ? '基于最新事实——无需重新生成。' : fin?.state === 'missing' ? '尚未生成最终视频。' : '状态无法确定。'}</Typography>}
+                    </Box>
+                  </Stack>
+                </Paper>
+              })()}
+              <Typography sx={{ fontWeight: 800, fontSize: 12.5, mb: .8 }}>Dependency Chain</Typography>
+              <Stack spacing={.6}>
+                {prodState.artifacts.map((a) => {
+                  const icon = a.state === 'current' ? <CheckRounded sx={{ fontSize: 14, color: '#16845b' }} />
+                    : a.state === 'stale' ? <WarningAmberRounded sx={{ fontSize: 14, color: '#b56b11' }} />
+                    : <HelpOutlineRounded sx={{ fontSize: 14, color: '#9aa1b1' }} />
+                  return <Paper key={a.type} variant="outlined" sx={{ px: 1.4, py: .9, borderRadius: 2, borderColor: a.state === 'stale' ? '#f7dfac' : '#e9ebf2', bgcolor: a.state === 'stale' ? '#fffaf0' : '#fafbfe', display: 'flex', alignItems: 'center', gap: 1.2 }}>
+                    <Box sx={{ display: 'grid', placeItems: 'center', width: 22 }}>{icon}</Box>
+                    <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#3f4659', width: 170 }}>{a.ref}</Typography>
+                    <Typography variant="caption" color="text.secondary" sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {a.state === 'current' ? 'current' : a.state === 'stale' ? `stale — ${a.stale_reason?.source} ${a.stale_reason?.source_version} changed` : a.state}
+                    </Typography>
+                    {a.version && <Typography variant="caption" color="text.secondary" sx={{ width: 48, textAlign: 'right' }}>{a.version}</Typography>}
+                  </Paper>
+                })}
+              </Stack>
+              <Stack direction="row" spacing={1} sx={{ mt: 1.4 }}>
+                {/* C-057 F5：只能查看（M7-02/03 待实现占位）；无 Regenerate/Apply/Fix */}
+                <Button size="small" variant="outlined" onClick={() => setNotice('Impact Analysis（M7-02）待实现——状态投影已完成。')} sx={{ borderColor: '#dfe2f2', color: '#626ed1', fontSize: 12 }}>View Impact</Button>
+                <Button size="small" variant="outlined" onClick={() => setNotice('Regeneration Planning（M7-03）待实现——计划不是执行（禁 plan.apply）。')} sx={{ borderColor: '#dfe2f2', color: '#626ed1', fontSize: 12 }}>View Regeneration Plan</Button>
+              </Stack>
+            </>}
       </Paper>
 
       {/* ⑦ 时间事实修正 · Correction Review（M5-04，C-051：Patch 人工生成入口，非编辑器） */}

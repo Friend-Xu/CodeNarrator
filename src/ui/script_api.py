@@ -462,6 +462,20 @@ async def quality_proposal_dismiss(proposal_id: str):
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
 
+# ── M7-01（C-057）：Production State Projection ──────────────────
+
+@router.get("/production/state")
+def production_state():
+    """M7-01 生产状态投影（C-057）：Artifact Graph → 人类可读视图。
+
+    只读 GET（无动作端点——F5：GUI 只能查看，不能 Regenerate/Apply/
+    Fix）；投影不注册 ArtifactStore（runtime/production_state.json
+    为 Derived Cache，可删重建，F2）。
+    """
+    from src.modules.production_intelligence import project_state
+    return project_state(DEFAULT_WS_DIR)
+
+
 @router.post("/correction/reject")
 async def correction_reject(body: dict):
     """M5-04 reject：不产生变更（Proposal 状态 rejected，C-051 ⑤）。"""
