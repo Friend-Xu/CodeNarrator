@@ -2866,6 +2866,37 @@ F6 Product Boundary ✅ PASS:
       状态必须来自实际执行阶段，禁止前端固定时间推进/虚假百分比/
       无后端依据的进度动画）
 
+**C-087 Version Implementation Contract（ADR-001 实现验收，用户裁决 2026-08-06）**
+
+```
+动机: ADR-001 Accepted（Version Semantics Baseline 冻结）——
+      Timeline IR = 唯一 Source Version；Script = Projection；
+      Render = Derived（Version+Config+Runtime）；Version 不可变
+      （versions/vN/）；Rollback = Create New Version（v3 parent/
+      rollback_target/operation）；Projection Consistency（派生
+      Artifact 声明 source_version；stale = valid but outdated
+      projection）
+① 目标: 把 ADR-001 翻译为可验证实现行为——**不重新设计版本系统**
+② 范围（Storage/Runtime/Validation）: S1 version metadata
+  （version/parent/generated_at/operation/rollback_target）; S2
+  派生 Artifact 声明 source_version; S3 stale 显式表达; R1 Export
+  记录基于的 timeline 版本; R2 Render 记录 profile/runtime/
+  generated_at（同版本多 render 不覆盖）; V1 source_version 不匹配
+  → stale 检测（读不写）; V2 stale 不阻止 delivery 但显式标记
+③ 现状差异: 当前 script.json 是 narration 主文件（C-083 修改它），
+  timeline 由 audio/scene 派生——翻译后 timeline 成为版本真相载体，
+  script 降为 Projection（文件保留，版本不再独立构成真相）
+④ 验收 A1~A5: modification → timeline 版本+1 且 versions/vN+1/
+  结构; script/audio/render source_version 匹配; 构造不匹配 →
+  stale 显式标记; rollback 创建新版本且历史不可变; pytest 884+ 不回归
+⑤ 不进入: 新版本模型（ADR 已冻结）/ 新 Patch 系统（M5 既有）/
+  新 Runtime 架构 / 新 UI 交互模型（Post-Beta）
+⑥ 路线: C-087 Accepted → Implementation → 验收 A1~A5 →
+  Post-Beta Polish
+类型: 实现验收契约 | 涉及: 版本语义落地（timeline 主链 + 派生
+      source_version + rollback） | 状态: Draft → Review Pending
+
+
 ## 三、销账规则
 
 - 每项落回对应文档后，状态改为"已同步"并注明落回位置
