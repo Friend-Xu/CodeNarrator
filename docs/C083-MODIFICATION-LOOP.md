@@ -110,7 +110,7 @@ Change Proposal
   ↓ 现有生产链重跑（audio → timeline → render → compose）
 ```
 
-## 五、验收标准（用户裁决 M1~M5）
+## 五、验收标准（用户裁决 M1~M6）
 
 | 验收 | 标准 |
 |---|---|
@@ -119,6 +119,30 @@ Change Proposal
 | **M3** | 必须进入 Approval——不能直接修改 |
 | **M4** | 批准后生成 v2 != v1 |
 | **M5** | M9/M10 evaluation 不受影响（Evaluation 全过） |
+| **M6** | **Version Integrity**（2026-08-05 审查补入）：v1 artifact 未修改（immutable），v2 是新版本——这正是 CodeNarrator 与普通 AI 写稿工具的差异 |
+
+## 五bis、审查落回（2026-08-05 用户裁决冻结三个补充约束）
+
+1. **Intent Parser 只负责分类，不负责目标定位**：
+   - parser 输出 `{intent_type, confidence, raw_text, scope_hint}`——不做 target 解析；
+   - 拆三层：`Intent Detection → Modification Resolver → Change Proposal`；
+   - 否则"第二章节奏慢一点/少讲代码多讲思想"会把 parser 变成巨大规则系统 → 滑向 M11。
+2. **ModificationProposal 必须作为独立 proposal artifact，不直接修改 script.json**：
+   - 属于 proposal layer 不是 script artifact layer；
+   - 生命周期：`draft → impacted → approved → applied → superseded`
+   -（不复用 Timeline Patch 生命周期名称，避免混淆）；
+   - 批准后：proposal apply → **新 story_plan（script.json）版本** → scene/生产重生成——
+   **不覆盖原文件（ArtifactStore 版本化）**；`v1 remains immutable，v2 derives from approved change`。
+3. **第一版 Target Scope 限定三层**：`Chapter / Scene / NarrativeUnit`；
+   - 不支持 Word / Sentence / Timeline timestamp（Timeline 修改属另一边界）；
+   - 不做全文搜索 / embedding retrieval / semantic graph（避免进入 Agent Memory/Retrieval 系统）。
+
+**实施顺序（用户裁决，不要先改前端）：**
+
+```
+Proposal Model → Intent Resolver → Impact Integration → Approval
+Integration → Assistant UI → Regeneration → Demo Run #002
+```
 
 ## 六、随 C-083 处理 / 不进 C-083
 
