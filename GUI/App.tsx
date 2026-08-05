@@ -744,7 +744,7 @@ function ScriptWorkspaceView() {
         body: JSON.stringify({ intent }) })
       const j = await r.json()
       if (j.ok) { setModProp(j.proposal); setModOpen(true) }
-      else if (j.unresolved) setNotice(`未定位到修改目标——请指定章节/场景（如包含关键词或"第X章"）`)
+      else if (j.unresolved) setNotice(`未定位到修改目标——请指定修改范围，例如：第 3 章 / Scene 12 / "Agent Boundary"`)
       else setNotice(j.error ?? 'Change Proposal 生成失败')
     } catch { setNotice('后端不可达：Change Proposal 失败') }
     setBusy(null)

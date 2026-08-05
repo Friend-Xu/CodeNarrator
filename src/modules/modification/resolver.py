@@ -28,12 +28,31 @@ def _read(workspace_dir: str, rel: str):
     return read_json(str(p)) if p.exists() else None
 
 
+_CN_DIGITS = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4,
+              "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+
+
+def _cn_numeral_to_int(text: str) -> int | None:
+    """中文数字 → 整数（一~九十九；含 十/十一/二十/二十三 形态）。非数字 → None。"""
+    if not text:
+        return None
+    if "十" not in text:
+        return _CN_DIGITS.get(text)
+    head, _, tail = text.partition("十")
+    tens = _CN_DIGITS.get(head, 1) if head else 1  # "十" 无头 = 10；"二十" = 20
+    ones = _CN_DIGITS.get(tail, 0) if tail else 0
+    return tens * 10 + ones
+
+
 def _tokens(raw: str) -> list[str]:
-    """目标关键词：英文 token + 中文"第X章"章号。"""
+    """目标关键词：英文 token + 中文"第X章"章号（阿拉伯/中文数字均可）。"""
     toks = [t for t in re.findall(r"[A-Za-z][A-Za-z0-9_.-]*", raw) if len(t) >= 2]
-    chapter_no = re.search(r"第\s*(\d+)\s*章", raw)
-    if chapter_no:
-        toks.append(f"ch_{int(chapter_no.group(1)):02d}")
+    m = re.search(r"第\s*([0-9零一二两三四五六七八九十]+)\s*章", raw)
+    if m:
+        num = m.group(1)
+        n = int(num) if num.isdigit() else _cn_numeral_to_int(num)
+        if n is not None and 1 <= n <= 99:
+            toks.append(f"ch_{n:02d}")
     return [t.lower() for t in toks]
 
 
