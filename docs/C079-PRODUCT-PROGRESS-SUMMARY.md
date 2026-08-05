@@ -48,14 +48,14 @@ production（audio/timeline/render/final）/ 唯一例外见第四节（scenes �
 - ❌ **产生事实**：Progress Summary 只能 read / derive / display；
   不能 approve / trigger / modify / repair（A5 强制）
 
-## 四、数据映射冻结（2026-08-05 甄别：与现有 projection 字段逐项对齐）
+## 四、数据映射冻结（2026-08-05 甄别 + 审查落回：与现有 projection 字段逐项对齐）
 
 | UI 状态 | 来源（冻结） | 实际字段（核查） | 甄别 |
 |---|---|---|---|
 | Repository | source/project metadata | `generation_context.input_source` 存在 且 `checkpoint.stages.normalize == "done"` | ✓ 可用，不新增 |
 | Story | blueprint / story artifact | `checkpoint.stages.compile_storyboard == "done"` 且 `review` 非空 | ✓ 可用，不新增 |
-| Scenes 8/8 | scene_plan confirmed scenes | `scene_plan` chapters[].steps[] 总数（total）+ **confirmed 数缺失** | ⚠️ 后端唯一新增：`scenes: {confirmed, total}` 只读派生（数 `scene_<step_id>` 资产 + scene_plan steps 总数），不写版本、不触 Runtime |
-| Production v2 | timeline/render version | `production.render.version`（render done 时）/ `production.timeline.version`（未渲染时） | ✓ 可用，不新增；`stale` 时标"需重做" |
+| Scenes 8/8 | scene_plan confirmed scenes | `scene_plan` chapters[].steps[] 总数（total）+ **confirmed 数缺失** | ⚠️ 后端唯一新增：`scenes: {confirmed, total}` 只读派生（数 `scene_<step_id>` 资产 + scene_plan steps 总数），不写版本、不触 Runtime。**不得扩展** generated/rendered/reviewed/approved/failed——会把 Scene 状态机暴露到产品层；Beta 阶段用户只需要"Scene 设计是否完成" |
+| Production v2 | timeline/render version | `production.render.version` / `production.timeline.version` | ✓ 可用，不新增。**实现优先级：render.version → timeline.version fallback，不两个同时显示**（"Timeline v2 / Render v1" 属 Developer View） |
 | Final Ready | final_artifact status | `production.final.done` + `production.final.stale` | ✓ 可用，不新增 |
 
 **关键语义**（用户裁决）：
@@ -64,23 +64,32 @@ production（audio/timeline/render/final）/ 唯一例外见第四节（scenes �
   正确是 `final_artifact` 资产状态（done/stale）驱动。
 - `final_artifact` pending（未生成）时**不得**显示 Final Ready。
 
-## 五、状态模型冻结
+## 五、状态模型冻结（2026-08-05 审查落回：用户冻结版 schema）
 
 不叫 `PipelineStatus`——叫 **`ProductionProgressSummary`**（用户投影，非 Runtime 状态）：
 
 ```typescript
-type ProgressStatus = 'ready' | 'missing' | 'pending' | 'stale'
-
 type ProductionProgressSummary = {
-  repository: { status: ProgressStatus }   // ready: normalize done + input_source；否则 missing
-  story: { status: ProgressStatus }        // ready: compile_storyboard done + review 非空；否则 missing
-  scenes: { completed: number; total: number }  // 后端只读字段 scenes.confirmed / scene_plan 总数
-  production: { version: string | null; status: ProgressStatus }
-    // version = "v{n}"（render.done→render.version；否则 timeline.done→timeline.version；否则 null）
-    // status = ready（有版本且不 stale）/ stale（版本 stale）/ pending（无版本）
-  final: { status: ProgressStatus }
-    // ready: final.done && !final.stale；stale: final.done && final.stale；pending: 未 done
+  repository: { ready: boolean }   // ready: normalize done + input_source
+  story: { ready: boolean }        // ready: compile_storyboard done + review 非空
+  scenes: { confirmed: number; total: number }  // 后端只读字段 scenes
+  production: { version?: string } // "v{n}"：render.version 优先，timeline.version fallback；均无则缺省
+  final: { ready: boolean }        // ready: final.done && !final.stale
 }
+```
+
+**不得加入** Runtime 语言：
+
+- ❌ `status: "running" / "failed"`
+- ❌ `progress: 73%`
+- ❌ `current_stage: "rendering"`
+
+### 交互规则
+
+状态条是**当前生产状态摘要**，不是步骤导航：
+
+- ✅ 允许：hover 查看来源（Tooltip）；click 跳转对应区域（scrollIntoView，不执行任何动作）
+- ❌ 禁止：click 触发生成 / 批准 / 修复；不得做成 "Repository → Story → Scenes → Production → Final ↑点击进入下一步"
 ```
 
 ## 六、验收标准
@@ -92,6 +101,7 @@ type ProductionProgressSummary = {
 | **A3 Version Correctness** | timeline v1 → v2 显示 `Production v2`（不是 "updated"） | 后端测试：timeline 重生成后 projection version==2；浏览器 smoke |
 | **A4 Final Status Correctness** | final_artifact pending 时不显示 Final Ready | 浏览器 smoke（未 compose 前显示 pending） |
 | **A5 UI Boundary** | 状态条只能 view；无 click→execute / regenerate / approve | 代码检查：状态条元素无执行类 onClick |
+| **A6 用户语言验证** | 打开真实 workspace，用户第一眼理解"我的视频已经完成到哪里"（而非"系统运行哪个阶段"） | 浏览器 smoke + 用户确认 |
 
 ## 七、实施范围
 
@@ -102,6 +112,7 @@ type ProductionProgressSummary = {
   （数 scene 资产 + scene_plan steps；不写版本、不触 Runtime）
 
 **禁止修改：** runtime / artifact schema / pipeline / agent / approval / 旧组件删除。
+**Phase 1-B 只解决 Progress Summary**——不得顺手合并 Story/Scenes/Production 其他 UX 调整。
 
 ## 八、提交规范
 
