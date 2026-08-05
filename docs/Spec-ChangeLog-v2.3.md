@@ -2834,6 +2834,38 @@ F6 Product Boundary ✅ PASS:
       script_api.py 投影 + GUI Production Workspace | 状态:
       ✅ 已冻结（用户裁决 2026-08-05；实施需按契约单独授权）
 
+**C-086 Beta Boundary Repair（Run #003 HOLD 修复契约，用户裁决 2026-08-06）**
+
+```
+动机: Run #003 HOLD——两个 P0 阻断: (A) 意图方向反转——"第三章
+      讲简单一点"被识别为 summary 状态查询（"讲简单"不在词表），
+      修改请求漏捕获，破坏 Agent 修改闭环入口; (B) Import 长任务
+      不可观察——UI 承诺"10~30 秒"实际 8 分钟（plan_axes ~450s），
+      无限转圈无阶段可见性，用户无法区分"深度分析"与"卡死"
+① 契约层定义（不写实现细节——parser 文件/状态枚举位置/UI 组件
+  名可自由演进）
+② C-086-A Intent Boundary: Intent Priority Rule（Mutation > Creation
+  > Query > Status——存在修改可能不允许优先状态查询）+ Mutation
+  Verb Family 语义类别（讲简单/讲浅/降低难度/别这么技术化/换个
+  例子/换个说法/重新解释/展开一点/压缩一点/删除这部分/调整一下 →
+  modify_narrative），不无限扩关键词；验收: "第三章讲简单一点"
+  与"这里太技术化，换个例子"必须走 modify_narrative → target
+  resolver → proposal，禁止 summary/asset_status
+③ C-086-B Import Observability: Import Job 状态模型（pending →
+  extracting → structuring → planning → building → completed /
+  failed / cancelled）；UI 展示当前阶段+阶段数+已耗时；时间承诺
+  规则（禁止"预计 10~30 秒"除非真实历史统计，默认"正在分析，
+  耗时取决于内容规模和模型响应"）；验收: 超 30 秒用户必须能确认
+  仍在运行/当前阶段/已耗时
+④ 后续路线: C-086 实施 → Run #004 Boundary Repair Validation
+  （仅两个输入: 第三章讲简单一点 / 这里太技术化，换个例子）→
+  通过后 Run #005 Full A→E Journey Validation
+类型: 规则修订（意图边界 + 长任务可观察性） | 涉及: intent 分类
+      + Import 运行反馈 | 状态: ✅ Accepted（用户裁决 2026-08-06，
+      允许实施；审查补充: C-086-B §7 状态真实性原则——Import Job
+      状态必须来自实际执行阶段，禁止前端固定时间推进/虚假百分比/
+      无后端依据的进度动画）
+
 ## 三、销账规则
 
 - 每项落回对应文档后，状态改为"已同步"并注明落回位置
