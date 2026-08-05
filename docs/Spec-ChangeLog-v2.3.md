@@ -37,7 +37,8 @@
 | A-027 | M6-02 Quality Report Projection Contract（Report = Signal 人类可读投影：不产生新质量事实 / 不改变 Signal 生命周期 / Report 是 snapshot 非动态查询 / Summary 是统计非评分） | 边界冻结（M6） | 模块管线（quality_signal）/ UI（Quality Dashboard） | ✅ 已冻结（M6-02 Frozen Contract 2026-08-05；实现完成 f15554a，714 tests） |
 | A-028 | M6-03 Quality Assisted Correction Proposal Contract（候选修正生成层：AI 解释问题并生成候选 Patch Proposal，不产生事实修改、不绕过 Human Confirm；Signal → AssistedProposal → Human Review → Correction Proposal → TimelinePatch） | 边界冻结（M6） | 模块管线（quality_signal）/ UI（Quality Dashboard） | ✅ 已冻结（M6-03 Frozen Contract 2026-08-05；实现完成 8cb39e7，727 tests） |
 | A-029 | M7-00 Production Intelligence Contract（生产智能层：不改变生产事实只投影——State Projection / Impact Analysis / Regeneration Plan（禁 apply 只 preview）/ Execution Approval（approvedBy=user 禁 ai）；AI 可读/解释/建议，不可 apply/approve/trigger） | 边界冻结（M7） | docs/PRODUCTION-INTELLIGENCE-M7-v0.1.md / 模块管线（production_intelligence） | ✅ 已冻结（M7-00 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
-| A-030 | M7-01 Production State Projection Contract（Artifact Graph 状态的人类可读投影：不产生状态 / state=current|stale|missing|unknown（State≠Quality）/ stale 只消费 generated_from+stale_edges / 不注册 ArtifactStore 存 runtime/ / GUI 无执行动作） | 边界冻结（M7） | 模块管线（production_intelligence）/ UI（Production Overview） | ✅ 已冻结（M7-01 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
+| A-030 | M7-01 Production State Projection Contract（Artifact Graph 状态的人类可读投影：不产生状态 / state=current|stale|missing|unknown（State≠Quality）/ stale 只消费 generated_from+stale_edges / 不注册 ArtifactStore 存 runtime/ / GUI 无执行动作） | 边界冻结（M7） | 模块管线（production_intelligence）/ UI（Production Overview） | ✅ 已冻结（M7-01 Frozen Contract 2026-08-05；实现完成 8dbf236，735 tests） |
+| A-031 | M7-02 Production Impact Analysis Contract（根据 Artifact Graph 版本变化生成受影响范围解释性投影：不拥有依赖事实 / impact=direct|transitive（禁 severity）/ 不产生 Regeneration Plan / 快照存 runtime/impact_reports/ / GUI 只 View Impact+Export） | 边界冻结（M7） | 模块管线（production_intelligence）/ UI（Production Overview） | ✅ 已冻结（M7-02 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
 
 ## 二、审计发现（三文档一致性审计，2026-08-03）
 
@@ -1712,6 +1713,56 @@ M6-01 第一批 Signal 范围（只做确定性规则，无 LLM）:
       Production Overview + 测试
 实现顺序: ProductionState model → State projector → API
       /production/state → GUI Production Overview
+类型: 边界冻结（M7） | 涉及: 模块管线（production_intelligence）/
+      UI（Production Overview）| 状态: ✅ 已冻结（用户裁决
+      2026-08-05；契约冻结，实现未开始）
+```
+
+**C-058 M7-02 Impact Analysis Boundary（用户裁决 2026-08-05）**
+
+```
+动机: M7-01（C-057）已建立状态投影（derived cache 而非 Artifact——
+      避免把"系统观察结果"重新变成"生产事实"）；final 双版本边
+      修正（C-046：final 直连 timeline + render）使 Impact Analysis
+      可直接建立在事实图上。M7-02 定位：根据 Artifact Graph 的版本
+      变化，生成受影响范围的解释性投影，用于人工理解后续生产影响。
+      关键词：影响分析，不是执行计划。
+核心边界（七条冻结条款）:
+  1. Impact 不拥有依赖事实——唯一来源 ArtifactStore + generated_from
+     edges + stale_edges；禁止 filename.endswith(".mp4") 式判断 /
+     维护第二套依赖关系
+  2. Impact 输入模型: {impact_request_version "0.1",
+     source_artifact{type, ref, version "vN"}}——"如果这个版本
+     变化，影响什么？"
+  3. Impact 输出模型: {impact_report_version "0.1",
+     source{artifact, version}, affected[{artifact, version,
+     impact}], unaffected[{artifact, version}]}
+  4. Impact 分类冻结 Literal["direct", "transitive"]——不引入
+     severity（severity 属 Quality Signal；Impact 只描述依赖关系，
+     Impact ≠ Quality，F5）
+  5. 不产生 Regeneration Plan——M7-02/03 边界：M7-02 回答"谁受
+     影响？"；M7-03 回答"应该重新生成什么？"
+  6. GUI——View Impact 展示 Changed（Timeline v2）/ Affected
+     （Render Execution └─ direct dependency / Final Video └─
+     depends on Render + Timeline）/ Unaffected（Audio/Scene/
+     Script）；按钮允许 View Impact / Export Report；禁止
+     Regenerate / Fix / Apply
+  7. Snapshot 规则——与 M6 Report 一致：Impact Report 是快照
+     （今天 timeline v2 → render stale；明天 render v2——历史
+     Impact 仍保持）；存 runtime/impact_reports/impact_<seq>.json，
+     不是 ArtifactStore
+验收（实现期）:
+  F1 Projection Only: 生成 Impact 前后 artifact hash unchanged
+  F2 Graph Single Source: 修改 fixture 依赖边 → 输出自动变化（不
+     手写 expected dependency）
+  F3 Direct/Transitive 正确: timeline → render → final 链 →
+     render direct / final transitive
+  F4 No Action: API 允许 GET /impact + POST /impact/analyze；
+     禁止 POST /impact/apply、/impact/regenerate
+  F5 No Quality Leakage: schema 拒绝 risk:"high" / score:90
+范围: src/modules/production_intelligence/（impact_report schema +
+      impact analyzer）+ script_api impact 端点（GET /impact 快照
+      列表 + POST /impact/analyze）+ GUI Impact 对话框 + 测试
 类型: 边界冻结（M7） | 涉及: 模块管线（production_intelligence）/
       UI（Production Overview）| 状态: ✅ 已冻结（用户裁决
       2026-08-05；契约冻结，实现未开始）
