@@ -2798,6 +2798,42 @@ F6 Product Boundary ✅ PASS:
       RUN002 evidence → 冻结契约 → resolver patch → 单元测试 →
       定点验证 → Run #002 addendum → 再裁决 Beta Candidate）
 
+**C-085 Production Status Truthfulness（Beta Blocker Candidate，用户裁决 2026-08-05）**
+
+```
+动机: Beta Candidate Freeze Review——P1 按破坏用户认知模型的程度
+      排序。#2 Audio partial failure 优先于 #3/#4: 系统告诉用户
+      "配音完成"但实际缺章节（Run #002: ch_05 boundaries 缺失，
+      manifest 9/10 章，GUI 显示"已完成"无失败提示）。状态真实性
+      破坏——UI 不得展示超过事实的数据（进度条核心原则）
+① 目标: UI 显示的 Production 状态必须来自真实 artifact
+  completeness，而不是 checkpoint 粗粒度状态——只解决这一个
+  问题，不扩展成 Runtime Monitor
+② Scope: Backend 只读投影（audio: expected_chapters /
+  completed_chapters / failed_chapters / status=partial-done-
+  missing，来源 scene_plan 章节数 + manifest chapters + checkpoint
+  failed 章节，checkpoint 只读）；Frontend "配音·部分完成 ⚠ 9/10
+  章节已完成 ch_05 失败 [重试]"；Retry 透明化（"Retrying ch_05"
+  非 "Generating..."）
+③ 禁止: Audio Generation Monitor / Task Queue / Execution Log
+  （会重新引入旧 Runtime UI）；不改 audio runtime / 生成流程 /
+  retry 机制 / artifact schema / pipeline / agent
+④ 验收 A1~A4: A1 Status Truth（10 expected/9 artifacts/1 missing
+  → Partial 非 Done）/ A2 Retry Transparency / A3 No Runtime
+  Expansion（runtime 文件无修改）/ A4 Regression（pytest 870+）
+⑤ 不进入: #4 Render stale → ADR-001 Render Version Semantics
+  （生产一致性策略，方案 A final 强制依赖最新 render / 方案 B
+  允许旧 render 但明确 stale provenance；Beta 阶段倾向 A 简化
+  用户模型——Beta 用户不应理解 timeline version / render
+  provenance / stale chain，属后期高级模式）；#3 Scene Accept
+  refresh → 延期 Post-Beta（C-086: POST /accept → invalidate
+  scene list query → refresh card，无需契约级审查）
+⑥ 路线: C-085 → Beta Candidate v0.1 Freeze → ADR-001 →
+  Post-Beta Polish（#3/#5/#6/#7）
+类型: 规则修订（Production 状态投影真实性） | 涉及: src/ui/
+      script_api.py 投影 + GUI Production Workspace | 状态:
+      ✅ 已冻结（用户裁决 2026-08-05；实施需按契约单独授权）
+
 ## 三、销账规则
 
 - 每项落回对应文档后，状态改为"已同步"并注明落回位置
