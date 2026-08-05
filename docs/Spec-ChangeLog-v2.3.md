@@ -2659,6 +2659,42 @@ F6 Product Boundary ✅ PASS:
   决策记录投影、legacy 清理
 类型: 能力迁移盘点 | 涉及: docs | 状态: ✅ 已冻结（用户裁决
       2026-08-05；Phase 1-C 实施契约需在此基础上单独冻结）
+```
+
+**C-081 Phase 1-C Implementation Contract（用户裁决 2026-08-05）**
+
+```
+动机: C-080 完成关键切割（迁移用户能力非迁移旧系统模块）后，
+      Phase 1-C 把仍有价值的用户能力重新安置到 Production
+      Workspace——只做 GUI + Projection，禁止触碰 Runtime/
+      Artifact/Pipeline/Agent。
+① C1 Scene Card Productization: Scenes 区补全真实内容——卡片语言
+  = Scene Design（Narration Style/voice_direction.style、Voice
+  Character/speed+emotion、Visual/SceneIR type+illustration_style、
+  Status/scene 资产存在性）；禁止 Voice 选择器/Visual 生成器/
+  卡上生成按钮（选择声音=换 preset）。数据映射甄别: scene 资产
+  不存视觉字段（SceneIR extra=forbid，渲染方向 preset 单一来源）
+② C2 Subtitle Preview: Production 区 Subtitle Track View（timeline
+  subtitle items text/start/end 已投影）+ Timeline Jump（view 内
+  定位）；禁止 Subtitle Mutation/Apply Patch（Correction Flow 属
+  既有 M5 契约，不打开 Timeline Mutation 边界）
+③ C3 Audio Preview Boundary: 允许 audio_manifest 投影（chapters
+  audio_artifact/duration 只读透传）+ 试听（media 端点扩展服务
+  script_ws/audio/，文件服务非 Runtime 修改）；禁止 Voice
+  Generation Runtime（Run Production Chain 是唯一生成入口）
+④ API Impact Matrix: B 类 3 处（scene_plan steps 加 scene 摘要 /
+  audio stage 加 chapters / media 端点服务 script_ws/audio/）；
+  A 类 3 处（Scene Card UI / Subtitle View / Audio Player）
+⑤ 验收 A1~A6: Scene Card 数据与投影一致 / Subtitle 无编辑入口 /
+  Audio 可试听无生成入口 / No Legacy / No Runtime Change /
+  Build+Test
+⑥ Boundary: allowed = GUI + Projection Extension + Read API；
+  forbidden = Artifact Schema/Runtime/Pipeline/Agent/Approval Flow/
+  Subtitle Mutation/Voice Generation/第七区/新测试框架
+类型: 边界冻结（Phase 1-C Implementation Contract） | 涉及:
+      GUI/App.tsx / src/ui/script_api.py（只读）/ src/ui/server.py
+      （文件服务）| 状态: ✅ 已冻结（用户裁决 2026-08-05；实施
+      需按契约单独授权）
 
 ## 三、销账规则
 
