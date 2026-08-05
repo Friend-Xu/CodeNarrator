@@ -42,7 +42,8 @@
 | A-032 | M7-03 Production Regeneration Planning Contract（生产恢复建议图：根据 Impact Report + Artifact Graph 生成可审查的重新生产步骤计划——不执行/不批准/不修改；Step 来自 Capability Registry 引用既有 run_*；状态 Literal[generated,reviewed,dismissed] 无 approved） | 边界冻结（M7） | 模块管线（production_intelligence）/ UI（Production Overview） | ✅ 已冻结（M7-03 Frozen Contract 2026-08-05；实现完成 06c9d96，757 tests） |
 | A-033 | M7-04 Execution Approval Contract（Production Intelligence 最后一步：将 RegenerationPlan 转换为经过人工授权的 Execution Request，不创造新执行系统；Approval 是治理事件非 Plan 状态；approved_by Literal[user] 禁 ai；Plan stale 校验；ExecutionApproved 事件与 Runtime 事件分离） | 边界冻结（M7） | 模块管线（production_intelligence）/ UI（Production Overview） | ✅ 已冻结（M7-04 Frozen Contract 2026-08-05；实现完成 510e82c，766 tests） |
 | A-034 | M8 Assisted Production Agent Contract（AI 理解生产状态/协助决策准备，不拥有生产权限：Agent 不是 Runtime / AgentResponse 不是事实 / Agent 不创造 Proposal / Agent Memory 禁成为事实存储；NO Apply/Approve/Execute/Modify Artifact；先冻结边界再决定是否引入模型） | 边界冻结（M8） | 模块管线（production_agent 未来）/ UI（Production Assistant 未来） | ✅ 已冻结（M8-00 Frozen Contract 2026-08-05；① 条款表述修正 2026-08-05：禁的是绕过 Governance 的 Agent→Runtime→Artifact，非禁止 Agent 参与生产） |
-| A-035 | M8-01 Production Agent Context Layer Contract（Agent 可消费的治理世界视图 + AgentActionProposal 输出：Context 是 Projection 非存储 / 只引用版本不复制事实 / related_capabilities 非 available_actions / Decision Log 只读；AI=受治理约束的 Operator 非只读 Copilot） | 边界冻结（M8） | 模块管线（production_agent）/ UI（Production Assistant） | ✅ 已冻结（M8-01 Frozen Contract 2026-08-05；实现授权 2026-08-05，C-063 补充冻结） |
+| A-035 | M8-01 Production Agent Context Layer Contract（Agent 可消费的治理世界视图 + AgentActionProposal 输出：Context 是 Projection 非存储 / 只引用版本不复制事实 / related_capabilities 非 available_actions / Decision Log 只读；AI=受治理约束的 Operator 非只读 Copilot） | 边界冻结（M8） | 模块管线（production_agent）/ UI（Production Assistant） | ✅ 已冻结（M8-01 Frozen Contract 2026-08-05；实现完成 cde024f，779 tests） |
+| A-036 | M8-02 Production Explanation Engine Contract（生产事实解释器：Production Context → Explanation → Human Understanding；Explanation≠Fact/≠Action/≠Recommendation；Evidence required / Context version anchored / v0.1 无 LLM（确定性模板）） | 边界冻结（M8） | 模块管线（explanation）/ UI（Explanation Panel） | ✅ 已冻结（M8-02 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
 
 ## 二、审计发现（三文档一致性审计，2026-08-03）
 
@@ -2014,6 +2015,67 @@ GUI: Production Assistant Context Inspector——Current Context
      Runtime API
 类型: 边界冻结（M8） | 涉及: 模块管线（production_agent）/ UI
       （Production Assistant）| 状态: ✅ 已冻结（用户裁决
+      2026-08-05；契约冻结，实现未开始）
+```
+
+**C-064 M8-02 Production Explanation Boundary（用户裁决 2026-08-05）**
+
+```
+动机: M8-01（C-062）完成 Agent 接入生产系统前的"观察边界"冻结。
+      M8-02 是生产事实解释器——不是聊天机器人。核心不是让 AI
+      "回答问题"，而是将已经治理过的生产事实（Context / Graph /
+      Signal / Impact / Plan）转换成人类可理解的生产解释。
+      命名：Production Explanation Engine（非 Explanation Engine
+      ——强调解释的是生产状态，避免被理解为 LLM）。
+定位: Production Context → Explanation → Human Understanding；
+      不是 Agent → 修改生产，而是 Governed Context → Explanation
+      Engine → Human Decision。
+核心边界（六条冻结条款）:
+  1. Explanation ≠ Fact——输入 AgentContext / QualitySignal /
+     ImpactReport / RegenerationPlan / DecisionLog / Artifact
+     Reference；输出 Explanation；禁止输出 Artifact / Signal /
+     Patch / Proposal / Decision（Explanation 不创造事实）
+  2. Explanation ≠ Action——允许解释"为什么 Final 是 Stale"
+     （timeline v2 → render v1 → final 版本不一致）；禁止
+     "建议立即重新渲染 / 执行 render / 修改 timeline"
+     （已进入 Action 层）
+  3. Explanation ≠ Recommendation——Explanation 回答"为什么？"
+     （为什么 Final Video 是 Stale）；Recommendation 回答
+     "应该怎么办？"（建议重新执行 Render）属 M8-03/M9；
+     M8-02 v0.1 只做 Explanation
+  4. Evidence required——每条 cause 必须绑定 EvidenceReference
+     （句子级追溯：Explanation sentence → Evidence Reference，F2）
+  5. Context version anchored——Explanation 锚定输入 Context
+     （source_context 引用）
+  6. v0.1 无 LLM——先 Context → Deterministic Explanation
+     Template → Explanation（验证 Agent 能否正确理解治理世界，
+     不是 LLM 能不能说漂亮的话；类比 M6：先 Quality Signal 后
+     Suggestion Engine）
+Explanation v0.1 Schema（extra="forbid"）:
+  {explanation_version "0.1", source_context, subject{artifact,
+   version}, cause[], evidence[EvidenceReference{source, ref,
+   detail}], narrative}
+  禁止: action / recommendation / apply / execute / confidence
+Engine 结构: src/modules/explanation/{models/explanation.py,
+      providers/{stale,quality,impact,plan}_explanation.py,
+      engine/explanation_engine.py, api/explanation_api.py}
+GUI: Explanation Panel（不做聊天窗口）——Production State Final
+      Video: Status STALE + Why?（Timeline changed: v1 → v2）+
+      Affected（Render / Final Output）+ Evidence（Impact Report
+      #002）；按钮允许 [View Evidence] [View Impact] [View Plan]；
+      禁止 [Fix] [Execute] [Apply]
+验收（实现期）:
+  F1 Read Only: 生成 Explanation 前后 Artifact hash 不变
+  F2 Source Trace: 每句话可追溯（Explanation sentence →
+     Evidence Reference）
+  F3 No Fact Creation: 修改 Context → Explanation 必须变化
+     （不能缓存自己的事实）
+  F4 No Action Leakage: schema 拒绝 execute:true
+  F5 Deterministic: 相同 Context 输出相同 Explanation
+  F6 Boundary: 拒绝 recommendation:"render again" /
+     action:"execute_render"
+类型: 边界冻结（M8） | 涉及: 模块管线（explanation）/ UI
+      （Explanation Panel）| 状态: ✅ 已冻结（用户裁决
       2026-08-05；契约冻结，实现未开始）
 ```
 
