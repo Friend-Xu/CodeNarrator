@@ -1168,12 +1168,31 @@ function ScriptWorkspaceView() {
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
               {PROD_STAGES.map((s) => {
                 const st = proj.production[s.key]
-                const tone = st.done
-                  ? (st.stale ? { color: '#b56b11', bg: '#fff7e8', ring: '#f7dfac', label: '需重做' } : { color: '#16845b', bg: '#eaf8f1', ring: '#cceedd', label: `已完成 v${st.version}` })
-                  : { color: '#9aa1b1', bg: '#f3f5f8', ring: '#e3e7ee', label: '未完成' }
+                // C-085：audio 完整性状态来自真实 artifact completeness
+                // （status 枚举冻结 missing/partial/done）——部分失败如实显示
+                const tone = s.key === 'audio' && st.status === 'partial'
+                  ? { color: '#b56b11', bg: '#fff7e8', ring: '#f7dfac', label: '部分完成 ⚠' }
+                  : st.done
+                    ? (st.stale ? { color: '#b56b11', bg: '#fff7e8', ring: '#f7dfac', label: '需重做' } : { color: '#16845b', bg: '#eaf8f1', ring: '#cceedd', label: `已完成 v${st.version}` })
+                    : { color: '#9aa1b1', bg: '#f3f5f8', ring: '#e3e7ee', label: '未完成' }
                 return <Chip key={s.key} size="small" icon={s.icon} label={`${s.label} · ${tone.label}`} sx={{ bgcolor: tone.bg, color: tone.color, border: `1px solid ${tone.ring}`, fontWeight: 700, fontSize: 11, '& .MuiChip-icon': { color: 'inherit' } }} />
               })}
             </Stack>
+            {/* C-085：audio 部分失败详情 + 重试入口（Retry = UI action feedback，
+                非状态机；重试走既有 produceVideo 链——failed 门控自动重试失败章节） */}
+            {proj.production.audio.status === 'partial' && (
+              <Stack direction="row" spacing={1.2} alignItems="center" sx={{ mt: 1.2, p: 1.4, borderRadius: 2, bgcolor: '#fff7e8', border: '1px solid #f7dfac' }}>
+                <WarningAmberRounded sx={{ color: '#b56b11', fontSize: 18 }} />
+                <Typography variant="body2" sx={{ fontSize: 12.5, color: '#7a4d0e', flex: 1 }}>
+                  {proj.production.audio.completed_chapters}/{proj.production.audio.expected_chapters} 章节已完成
+                  {proj.production.audio.failed_chapters.length > 0 && <> · 失败章节: {proj.production.audio.failed_chapters.join(', ')}</>}
+                </Typography>
+                <Button size="small" variant="outlined" onClick={produceVideo} disabled={busy !== null}
+                  sx={{ borderColor: '#e5c28a', color: '#8a5a10', minWidth: 88 }}>
+                  {busy === 'genChain' ? `Retrying ${proj.production.audio.failed_chapters[0] ?? '…'}` : '重试'}
+                </Button>
+              </Stack>
+            )}
             {/* C-081（Phase 1-C）：音频试听——manifest 只读预览，无生成入口（Run Production Chain 是唯一生成入口） */}
             {proj.production.audio.chapters && proj.production.audio.chapters.length > 0 && (
               <Stack spacing={.8} sx={{ mt: 1.2 }}>

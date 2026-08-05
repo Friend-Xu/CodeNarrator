@@ -125,13 +125,35 @@ def _production_chain(workspace_dir: str) -> dict:
     }
     # C-081（Phase 1-C）：audio stage 附 chapters（试听数据源——manifest
     # 只读透传 audio_artifact/duration；不含任何 generation 入口）
+    # C-085：audio 完整性投影——状态来自真实 artifact completeness
+    # （manifest chapters + checkpoint failed 章节），非 checkpoint
+    # 粗粒度；status 枚举冻结 missing/partial/done（无 processing/
+    # retrying 等 Runtime 态）；checkpoint 只读，不写任何文件
     audio = store.read("audio_manifest")
+    plan = _read(Path(workspace_dir) / "scenes" / "scene_plan.json")
+    expected = len(plan.get("chapters", [])) if plan else 0
+    completed = len(audio["content"].get("chapters", [])) if audio else 0
+    cp = _read(Path(workspace_dir) / "runtime" / "checkpoint.json")
+    ag = ((cp or {}).get("stages", {}).get("audio_generate")) or {}
+    failed = sorted(k for k, v in ag.items() if v == "failed")
     if audio:
         chain["audio"]["chapters"] = [{
             "chapter_id": c.get("chapter_id", ""),
             "audio_artifact": c.get("audio_artifact", ""),
             "duration": c.get("duration", 0),
         } for c in audio["content"].get("chapters", [])]
+    if expected:
+        if completed == 0:
+            chain["audio"]["status"] = "missing"
+        elif completed < expected or failed:
+            chain["audio"]["status"] = "partial"
+        else:
+            chain["audio"]["status"] = "done"
+    else:
+        chain["audio"]["status"] = "missing"
+    chain["audio"]["expected_chapters"] = expected
+    chain["audio"]["completed_chapters"] = completed
+    chain["audio"]["failed_chapters"] = failed
     final = store.read("final_artifact")
     if final:
         # 直读 artifact 元数据（快照）——不重新计算 duration / 不读上游

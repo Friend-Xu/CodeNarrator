@@ -539,3 +539,66 @@ def test_modification_approve_requires_type(client, tmp_path):
                 data={"preset": "technical_explainer"})
     r = client.post("/api/script/modification/xxx/approve")
     assert r.status_code == 400
+
+
+# ── C-085 Production Status Truthfulness：audio 完整性投影 ──────
+
+class TestC085AudioTruth:
+    """status 枚举冻结 missing/partial/done——状态来自真实 artifact
+    completeness（manifest chapters + checkpoint failed），非 checkpoint
+    粗粒度；投影只读（A3：不写 runtime）。"""
+
+    def _audio(self, client) -> dict:
+        return client.get("/api/script/workspace").json()["production"]["audio"]
+
+    def test_full_chain_status_done(self, client, tmp_path):
+        _build_production_chain(client, tmp_path)
+        a = self._audio(client)
+        assert a["status"] == "done"
+        assert a["expected_chapters"] == a["completed_chapters"] >= 1
+        assert a["failed_chapters"] == []
+
+    def test_partial_with_failed_chapter(self, client, tmp_path):
+        ws = Path(tmp_path / "script_ws")
+        (ws / "scenes").mkdir(parents=True)
+        (ws / "runtime").mkdir()
+        from src.core.artifacts import ArtifactStore
+        from src.utils.file_io import write_json
+        write_json(str(ws / "scenes" / "scene_plan.json"),
+                   {"chapters": [{"id": "ch_01", "steps": []},
+                                 {"id": "ch_02", "steps": []}]})
+        ArtifactStore(str(ws)).write("audio_manifest", {
+            "chapters": [{"chapter_id": "ch_01",
+                          "audio_artifact": "audio/artifacts/ch_01.mp3",
+                          "duration": 1.0}]})
+        write_json(str(ws / "runtime" / "checkpoint.json"),
+                   {"stages": {"audio_generate": {"ch_01": "done",
+                                                  "ch_02": "failed"}}})
+        a = self._audio(client)
+        assert a["status"] == "partial"          # A1：9/10 不能显示 Done
+        assert a["expected_chapters"] == 2
+        assert a["completed_chapters"] == 1
+        assert a["failed_chapters"] == ["ch_02"]
+
+    def test_missing_no_audio(self, client, tmp_path):
+        client.post("/api/script/workspace",
+                    files={"file": ("perm.md", "# 权限模式\n\n六种模式。",
+                                    "text/markdown")},
+                    data={"preset": "technical_explainer"})
+        a = self._audio(client)
+        assert a["status"] == "missing"
+        assert a["completed_chapters"] == 0
+        assert a["expected_chapters"] >= 1
+
+    def test_projection_does_not_modify_runtime(self, client, tmp_path):
+        import hashlib
+        _build_production_chain(client, tmp_path)
+        ws = Path(tmp_path / "script_ws")
+        files = sorted(ws.glob("*.json")) + [ws / "runtime" / "checkpoint.json"]
+        before = {str(f.relative_to(ws)): hashlib.sha256(f.read_bytes()).hexdigest()
+                  for f in files}
+        self._audio(client)  # 多次投影
+        self._audio(client)
+        after = {str(f.relative_to(ws)): hashlib.sha256(f.read_bytes()).hexdigest()
+                 for f in files}
+        assert before == after
