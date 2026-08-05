@@ -2727,6 +2727,47 @@ F6 Product Boundary ✅ PASS:
   Governance Enhancement——问题只进三桶不进入架构扩张
 类型: 边界冻结（Beta Demo Validation Contract） | 涉及: docs |
       状态: ✅ 已冻结（用户裁决 2026-08-05；冻结后实跑 Demo）
+```
+
+**C-083 Modification Loop Boundary（Beta Blocker 修复契约，用户裁决 2026-08-05）**
+
+```
+动机: C-082 Run #001 结论——Beta 未通过但失败点高度集中（P0-1
+      Modification Intent Parsing Failure）。已证明: 产品入口/
+      Scene 生产单位/M10 治理链全部成立；失败精确位于"用户意图→
+      理解"（不是 Approval→Execution）。CodeNarrator 已经会生产，
+      但还不会陪用户修改生产结果——C-083 只解决这一件事。
+① 根因（代码级）: intent_parser.py v0.1 只有 explanation/
+  action_request/context_view/summary 四类 hint——修改意图
+  （修改/调整/讲浅一点/缩短/展开/删除/增加）无类别，全部落
+  summary。"重新生成最终视频"→action_request→Approval→执行
+  治理链已验证 ✓（M8-03/M7-04 边界成立，不动 M8-M10）
+② 目标: 打通 用户意图 → Change Proposal（目标定位+变更说明+
+  候选）→ Impact Preview（复用 M7-02）→ Approval（复用 M7-04）
+  → Regeneration → v2 != v1。核心是"让 AI 把用户想改什么转换
+  成生产变更请求"，不是"让 AI 改"
+③ 禁止: Agent 自动修改（违反 M10）/ 恢复旧修订流（MCP+
+  approve_step，C-080 已证旧 Runtime 思维）/ 通用 Agent Intent
+  System（会重开 M11）/ 新增治理链
+④ 范围: intent_parser 新增 modification_request 类别；目标定位
+  （project_ir 章节/节点标题+narration 模糊匹配）；Change
+  Proposal 生成（AI 只产候选不落盘，A-007 语义，作用对象=新链
+  planning/script.json narration，非旧 MCP 修订流）；候选落盘
+  仅在批准后（Human Decision → Artifact Version，C-036 Rule 4）
+⑤ 验收 M1~M5: 输入"把 Agent Boundary 部分讲浅一点"输出必须
+  是 Modification Proposal 非 summary / Proposal 含 Target+
+  Change Intent+Expected Impact / 必须进 Approval 不能直接改 /
+  批准后 v2 != v1 / M9-M10 evaluation 不受影响
+⑥ 随 C-083: P1-2 两步出片 UI 合并为 "Produce Video"（内部
+  audio→timeline→render→compose，不改 runtime）；P1-3 Scene
+  Accept 进 Product Polish；P2 项进 Polish/Backlog
+⑦ 边界: allowed = agent_review（parser+orchestrator）/
+  前端 Assistant / script_api 辅助 / script.json 候选应用（批准
+  后）；forbidden = runtime/artifact schema/pipeline/approval
+  链/M10 权限模型/新测试框架
+类型: 边界冻结（Beta Blocker 修复契约） | 涉及: src/modules/
+      agent_review / GUI/App.tsx / src/ui/script_api.py | 状态:
+      ✅ 已冻结（用户裁决 2026-08-05；实施需按契约单独授权）
 
 ## 三、销账规则
 
