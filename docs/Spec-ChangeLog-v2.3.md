@@ -2509,6 +2509,46 @@ F6 Product Boundary ✅ PASS:
       src/ui/script_api.py | 状态: ✅ 已冻结（用户裁决 2026-08-05）
 ```
 
+**C-077 Product Navigation Boundary（产品导航收敛边界，用户裁决 2026-08-05）**
+
+```
+动机: C-076 只收敛了 Workspace 内部，漏掉顶层导航——核查确认不是
+      两个 UI 风格冲突，而是两个 Product Runtime 并存（旧会话
+      工作区 workspace/demo + /api/state + MCP tools；新剧本工作区
+      script_workspace + /api/script/*，两套数据链互不知晓，且
+      M6/M7 模块双挂两个 API 面；App.tsx Story 区修订按钮文案
+      直接指向旧视图）。继续并存破坏 Beta MVP 核心验证（用户
+      不知道进入哪条生产链）。收敛目标: 一个用户生产入口，
+      一个生产状态世界。
+① 唯一用户入口: 左侧导航 4 入口收成 1 个 —— Production
+  Workspace（"剧本工作台"改名，非写稿工具）；旧三视图摘除
+② 页面生命周期: 总览 → 删除入口，概念收敛为顶部 Project
+  Progress Summary 状态条（Source/Story/Scenes/Production/Final）；
+  步骤审阅 → 合并为 Story 区内部 Tab（Blueprint/Steps/Review，
+  批准+修订流迁移）；场景预览 → 合并进 Scenes 区 + Production 区
+③ Legacy Runtime 降级（甄别修正: 不写 adapter）: 旧工作区为
+  开发期单会话目录、无真实用户数据 → 冻结为 legacy 只读，
+  create_project/open_project 标注 legacy；不做数据迁移适配器
+④ Developer View 扩充（非新做，C-076 Phase 5 抽屉已在位）:
+  补收 素材列表/知识事实审阅/决策记录/legacy 状态 进证明层
+⑤ API 暴露范围（甄别修正: 无 /api/workspace/* 前缀）: 产品 API
+  = /api/script/* + M8 routers(/api/agent|explain|review) +
+  /api/events + /api/media；legacy 标注（保留端点 GUI 停用）=
+  /api/state、/api/tools/*（MCP 协议桥保留）、/api/material、
+  /api/upload、/api/export
+能力覆盖表（8 项旧链独有能力逐项裁决，见 docs/C077-
+  PRODUCT-NAVIGATION-BOUNDARY.md §四）: 知识事实审阅→Developer
+  View；大纲版式→删除（preset 已替代）；批准 Step→迁入 Story·
+  Review；Voice/Visual 选择→迁入 Scenes 区；配音→已覆盖；字幕/
+  SRT→迁入 Production；决策记录→已在 Developer View；素材管理
+  →Developer View；7 步状态机→顶部状态条
+实施阶段（实施前需用户另行裁决）: Phase 1 导航收口+能力迁移
+  （纯 GUI+少量 API 补端点，不动旧运行时）→ Phase 2 Legacy 冻结
+  → Phase 3 Demo 视频重跑
+类型: 边界冻结（Product Navigation Boundary） | 涉及: GUI/App.tsx /
+      src/ui/script_api.py / src/ui/server.py / docs | 状态: ✅
+      已冻结（用户裁决 2026-08-05）
+
 ## 三、销账规则
 
 - 每项落回对应文档后，状态改为"已同步"并注明落回位置
