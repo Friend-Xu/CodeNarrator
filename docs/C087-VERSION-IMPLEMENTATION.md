@@ -1,12 +1,41 @@
 # C-087 Version Implementation Contract
 
-- 状态：Draft → Review Pending
+- 状态：Accepted（用户裁决 2026-08-06，批准实施）
 - 关联：ADR-001 Accepted（ea77bca，Version Semantics Baseline 冻结）
 - 类型：实现验收契约（**翻译 ADR-001，不重新设计版本系统**）
 - 目标：把 ADR-001 的版本语义落为可验证的系统行为
 
 > 范围限制（用户冻结）：只回答 Storage / Runtime / Validation 三块。
 > 不加入：新版本模型 / 新 Patch 系统 / 新 Runtime 架构 / 新 UI 交互模型。
+
+## 审查补充（2026-08-06，Accepted 时落回）
+
+### Version Boundary Rule（P1）
+
+任何影响 Narrative Meaning 的修改，必须产生新的 Timeline Version。
+
+**Script Projection 不能单独生成版本。**
+
+禁止出现：
+
+```
+timeline_v2 / script_v3 / audio_v2
+```
+
+（重新产生 ADR-001 想消灭的版本真相分裂。）
+
+### S1 补充：artifact_version 与 source_version 严格区分
+
+Artifact 同时声明两者：
+
+```json
+{
+  "artifact_version": "audio_v2",
+  "source_version": "timeline_v2"
+}
+```
+
+避免未来 `audio version != timeline version` 时产生误解。
 
 ---
 
