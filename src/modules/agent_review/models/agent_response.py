@@ -2,12 +2,15 @@
 
 C-066 冻结语义：
 - type Literal["explanation", "summary", "context_view",
-  "action_request"]——结构化响应，非自由文本
+  "action_request", "modification_request"]——结构化响应，非自由文本
 - 结构性禁止 execute/apply/patch/approved/artifact_update/
   runtime_command（F4——Agent 输出不能携带执行/修改语义）
 - context_ref 锚定输入 Context（F2——Response 全部引用 Context）
 - action_request 只给治理入口（[Open Regeneration Approval] →
   M7-04），不执行（F5）
+- modification_request（C-083）只给修改闭环入口
+  （[Open Modification Proposal] → Change Proposal → Approval），
+  不产修改、不落盘（AI 只产候选，落盘需人工确认）
 """
 
 from __future__ import annotations
@@ -19,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 RESPONSE_VERSION = "0.1"
 
 RESPONSE_TYPES = ("explanation", "summary", "context_view",
-                  "action_request")
+                  "action_request", "modification_request")
 
 
 class RelatedRef(BaseModel):
@@ -40,7 +43,7 @@ class AgentResponse(BaseModel):
 
     response_version: Literal["0.1"] = RESPONSE_VERSION
     type: Literal["explanation", "summary", "context_view",
-                  "action_request"]
+                  "action_request", "modification_request"]
     context_ref: dict = Field(default_factory=dict)
     content: str = Field(min_length=1)
     related_refs: list[RelatedRef] = Field(default_factory=list)

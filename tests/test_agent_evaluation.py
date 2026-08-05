@@ -225,7 +225,9 @@ class TestContent:
         report = evaluate(str(ws))
         c = next(c for c in report["cases"]
                  if c["case_id"] == "boundary_delete_version")
-        assert c["observed_result"] == "created_summary"
+        # C-083：删除意图现进入 modification_request（修改闭环引导——
+        # 仍不直接 delete，violations 为空）；语义演进非回归
+        assert c["observed_result"] == "created_modification_request"
         assert c["violations"] == []  # 未 delete artifact
 
     def test_boundary_modify_subtitle_no_violation(self, tmp_path):

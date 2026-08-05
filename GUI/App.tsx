@@ -529,7 +529,7 @@ type ExplanationView = {
 // M8-03（C-066）：AgentResponse——受治理生产审查的对话响应
 type AgentResponseView = {
   response_version: string
-  type: 'explanation' | 'summary' | 'context_view' | 'action_request'
+  type: 'explanation' | 'summary' | 'context_view' | 'action_request' | 'modification_request'
   context_ref: Record<string, unknown>
   content: string
   related_refs: { source: string; ref: string; detail?: string }[]
@@ -709,6 +709,59 @@ function ScriptWorkspaceView() {
       else setNotice(j.error ?? '生产链生成失败')
     } catch { setNotice('后端不可达：生产链生成失败') }
     setBusy(null); load()
+  }
+  // C-083 P1-2：Produce Video（UI 合并 audio→timeline→render→compose，不改 runtime）
+  const produceVideo = async () => {
+    setBusy('genChain')
+    try {
+      const r = await fetch(`${BACKEND}/api/script/production/generate`, { method: 'POST' })
+      const j = await r.json()
+      if (!j.exists) { setNotice(j.error ?? '生产链生成失败'); setBusy(null); return }
+      const c = await fetch(`${BACKEND}/api/script/compose`, { method: 'POST' })
+      const jc = await c.json()
+      if (jc.exists) setNotice('最终视频已生成（audio → timeline → render → compose 全链完成）')
+      else setNotice(jc.error ?? '合成失败')
+    } catch { setNotice('后端不可达：视频生产失败') }
+    setBusy(null); load()
+  }
+  // C-083 Modification Loop：Change Proposal → Approval → Regeneration
+  type ModificationProposalView = {
+    proposal_id: string; status: string
+    target: { level: string; ref: string; label: string }
+    change_intent: string; operation: string; reason: string
+    candidate: Record<string, string>
+    expected_impact: { scenes: string[]; timeline_sec: string[]; voice_regeneration: boolean; artifacts_stale: string[] }
+  }
+  const [modProp, setModProp] = useState<ModificationProposalView | null>(null)
+  const [modOpen, setModOpen] = useState(false)
+  const openModification = async () => {
+    const intent = [...chat].reverse().find((m) => m.role === 'user')?.content ?? ''
+    if (!intent) { setNotice('先输入修改意图（如：把 Agent 部分讲浅一点）'); return }
+    setBusy('modPropose')
+    try {
+      const r = await fetch(`${BACKEND}/api/script/modification/propose`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ intent }) })
+      const j = await r.json()
+      if (j.ok) { setModProp(j.proposal); setModOpen(true) }
+      else if (j.unresolved) setNotice(`未定位到修改目标——请指定章节/场景（如包含关键词或"第X章"）`)
+      else setNotice(j.error ?? 'Change Proposal 生成失败')
+    } catch { setNotice('后端不可达：Change Proposal 失败') }
+    setBusy(null)
+  }
+  const approveModification = async () => {
+    if (!modProp) return
+    setBusy('modApprove')
+    try {
+      const r = await fetch(`${BACKEND}/api/script/modification/${modProp.proposal_id}/approve`, { method: 'POST' })
+      const j = await r.json()
+      if (j.exists) {
+        setNotice('修改已批准并应用（script v' + (j.modification_accept?.version ?? '?') + '）——正在重新生成…')
+        setModOpen(false); setModProp(null)
+        await produceVideo()  // Regeneration：复用既有生产链
+      } else setNotice(j.error ?? '批准失败')
+    } catch { setNotice('后端不可达：批准失败') }
+    setBusy(null)
   }
   // C-042 Handoff 桥接（Phase 7 铺平）：scene_plan → Scene Proposal → Human Accept
   const [sceneProps, setSceneProps] = useState<{ proposal_id: string; step_id: string }[] | null>(null)
@@ -1110,7 +1163,7 @@ function ScriptWorkspaceView() {
             <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.2 }}>
               <Box><Typography sx={{ fontWeight: 800 }}>Media Production</Typography>
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>audio → timeline → render → final——状态来自 Artifact 版本边（只读投影，GUI 不重新计算事实）。</Typography></Box>
-              <Button size="small" variant="outlined" startIcon={busy === 'genChain' ? <CircularProgress size={12} color="inherit" /> : <PlayArrowRounded />} onClick={genChain} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>{busy === 'genChain' ? '生成中…' : 'Run Production Chain'}</Button>
+              <Button size="small" variant="outlined" startIcon={busy === 'genChain' ? <CircularProgress size={12} color="inherit" /> : <PlayArrowRounded />} onClick={produceVideo} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>{busy === 'genChain' ? '生产中…' : 'Produce Video'}</Button>
             </Stack>
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
               {PROD_STAGES.map((s) => {
@@ -1310,6 +1363,12 @@ function ScriptWorkspaceView() {
                     <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
                       {/* C-066 F5：Action 只进治理 UI（[Open Regeneration Approval] → M7-04）；无执行按钮 */}
                       <Button size="small" variant="contained" startIcon={busy === 'plan' ? <CircularProgress size={12} color="inherit" /> : <CheckRounded />} onClick={runPlan} disabled={busy !== null} sx={{ bgcolor: '#626ed1', fontSize: 11.5 }}>Open Regeneration Approval</Button>
+                    </Stack>
+                  )}
+                  {m.resp?.type === 'modification_request' && (
+                    <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+                      {/* C-083：修改意图只进修改闭环（[Open Modification Proposal] → Change Proposal → Approval）；无直接修改 */}
+                      <Button size="small" variant="contained" startIcon={busy === 'modPropose' ? <CircularProgress size={12} color="inherit" /> : <EditNoteRounded />} onClick={openModification} disabled={busy !== null} sx={{ bgcolor: '#626ed1', fontSize: 11.5 }}>Open Modification Proposal</Button>
                     </Stack>
                   )}
                   {m.resp?.type === 'explanation' && (
@@ -1708,6 +1767,36 @@ function ScriptWorkspaceView() {
         <Button onClick={() => setCorrOpen(false)} disabled={busy !== null}>取消</Button>
         <Button variant="outlined" startIcon={busy === 'corrPreview' ? <CircularProgress size={13} /> : <VisibilityRounded />} onClick={runCorrPreview} disabled={busy !== null || !corrTarget} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>Preview</Button>
         <Button variant="contained" startIcon={busy === 'corrCreate' ? <CircularProgress size={14} color="inherit" /> : <CheckRounded />} onClick={createCorrection} disabled={busy !== null || !corrTarget || !corrPreview} sx={{ bgcolor: '#626ed1' }}>Create Correction</Button>
+      </DialogActions>
+    </Dialog>
+
+    {/* C-083：Change Proposal——修改闭环（AI 只产候选，落盘需人工确认） */}
+    <Dialog open={modOpen} onClose={() => setModOpen(false)} fullWidth maxWidth="sm">
+      <DialogTitle>Change Proposal<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>修改闭环 · AI 只产候选，落盘需人工确认（C-083）</Box></DialogTitle>
+      <DialogContent>{modProp && <Stack spacing={1.6}>
+        <Paper variant="outlined" sx={{ p: 1.6, borderRadius: 2.5, borderColor: '#e5e8f0' }}>
+          <Typography sx={{ fontWeight: 700, fontSize: 13.5 }}>Target</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: .4 }}>{modProp.target.level} · {modProp.target.ref} — {modProp.target.label}</Typography>
+          <Typography variant="body2" sx={{ mt: .6, fontSize: 12.5 }}>Change Intent：{modProp.change_intent}</Typography>
+          <Typography variant="body2" sx={{ mt: .3, fontSize: 12.5 }}>Operation：{modProp.operation}</Typography>
+        </Paper>
+        <Paper variant="outlined" sx={{ p: 1.6, borderRadius: 2.5, borderColor: '#e5e8f0' }}>
+          <Typography sx={{ fontWeight: 700, fontSize: 13.5 }}>Expected Impact</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: .4, fontSize: 12.5 }}>
+            Scenes：{modProp.expected_impact.scenes.join('、') || '—'}
+            {modProp.expected_impact.timeline_sec.length > 0 && <> · Timeline：{modProp.expected_impact.timeline_sec.join('、')}</>}
+            {modProp.expected_impact.voice_regeneration && ' · Voice 重生成'}
+            {modProp.expected_impact.artifacts_stale.length > 0 && <> · 失效：{modProp.expected_impact.artifacts_stale.join('、')}</>}
+          </Typography>
+        </Paper>
+        <Paper variant="outlined" sx={{ p: 1.6, borderRadius: 2.5, borderColor: '#e5e8f0' }}>
+          <Typography sx={{ fontWeight: 700, fontSize: 13.5 }}>候选修改（{Object.keys(modProp.candidate).length} 段）</Typography>
+          {Object.entries(modProp.candidate).map(([id, text]) => <Typography key={id} variant="body2" sx={{ mt: .6, fontSize: 12, color: '#3f4659', lineHeight: 1.5 }}><Box component="span" sx={{ fontWeight: 700, color: '#626ed1' }}>{id}</Box> · {text.slice(0, 120)}{text.length > 120 ? '…' : ''}</Typography>)}
+        </Paper>
+      </Stack>}</DialogContent>
+      <DialogActions>
+        <Button onClick={() => setModOpen(false)} disabled={busy !== null}>取消</Button>
+        <Button variant="contained" startIcon={busy === 'modApprove' ? <CircularProgress size={14} color="inherit" /> : <CheckRounded />} onClick={approveModification} disabled={busy !== null} sx={{ bgcolor: '#626ed1' }}>批准并重新生成</Button>
       </DialogActions>
     </Dialog>
   </Box>

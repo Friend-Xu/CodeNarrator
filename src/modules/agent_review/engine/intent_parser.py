@@ -1,10 +1,14 @@
-"""Intent Parser（M8-03，C-065 ②）— User Message → 结构化 AgentRequest。
+"""Intent Parser（M8-03，C-065 ②；C-083 扩展）— User Message → 结构化 AgentRequest。
 
 v0.1 确定性规则解析（接口可替换 LLM——语言理解层位置冻结）：
 - "为什么/原因/解释/为何" → explanation（subject 从消息提取）
 - "重新生成/重新渲染/修复/执行/生成" → action_request（动作候选，
   不执行）
 - "状态/当前/概览/情况" → context_view
+- C-083：修改意图（修改/调整/讲浅/缩短/展开/删除/增加…）→
+  modification_request——**只负责分类，不负责目标定位**
+  （target resolution 属 Modification Resolver，避免 parser 变成
+  巨大规则系统 → M11）
 - 其他 → summary
 
 subject 提取：消息中出现 final/final_artifact/render/timeline/audio
@@ -29,6 +33,10 @@ _EXPLAIN_HINTS = ("为什么", "为何", "原因", "解释", "怎么回", "为�
 _ACTION_HINTS = ("重新生成", "重新渲染", "修复", "执行", "生成一下",
                  "重做", "跑一下")
 _VIEW_HINTS = ("状态", "当前", "概览", "情况", "看看", "什么情况")
+# C-083：修改意图（只分类；目标定位由 Modification Resolver 承担）
+_MODIFY_HINTS = ("修改", "调整", "换一种表达", "讲浅", "简化", "通俗",
+                 "缩短", "精简", "压缩", "展开", "深入", "补充",
+                 "删除", "去掉", "移除", "改写", "口语", "重写")
 
 
 def parse_intent(message: str) -> AgentRequest:
@@ -45,6 +53,16 @@ def parse_intent(message: str) -> AgentRequest:
         rtype = "action_request"
     elif any(h in raw for h in _VIEW_HINTS):
         rtype = "context_view"
+    elif any(h in raw for h in _MODIFY_HINTS) \
+            and not _is_time_fact(raw):
+        rtype = "modification_request"
     else:
         rtype = "summary"
     return AgentRequest(request_type=rtype, subject=subject, raw=raw)
+
+
+def _is_time_fact(raw: str) -> bool:
+    """时间事实领域（M5 Correction Flow 独立链，C-083 不抢占）：
+    含 字幕/时间/时长/偏移 → 修改分类让位（保持 summary，Correction
+    走前端 + New Correction 入口）。"""
+    return any(k in raw for k in ("字幕", "时间", "时长", "偏移"))

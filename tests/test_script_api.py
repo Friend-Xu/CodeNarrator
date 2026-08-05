@@ -449,3 +449,93 @@ def test_media_serves_script_audio(client, tmp_path):
     _build_production_chain(client, tmp_path)
     r = client.get("/api/media/audio/artifacts/chapter_ch_01.mp3")
     assert r.status_code == 200 and len(r.content) > 0
+
+
+# ── C-083 Modification Loop：意图 → Proposal → Approval → 应用 ──
+
+class FakeLLM:
+    """打桩 LLM：候选 = 原文 + 后缀（确定性改写，无网络）。"""
+
+    def chat(self, *, messages, system, max_tokens):
+        current = messages[0]["content"]
+        for line in current.splitlines():
+            if line.startswith("原旁白："):
+                return line[len("原旁白："):] + "（讲得更浅）"
+        return "改写失败"
+
+
+def test_modification_propose_targets_narrative_unit(client, tmp_path, monkeypatch):
+    """M1/M2：修改意图 → Modification Proposal（target/change_intent/impact）。"""
+    monkeypatch.setattr("src.llm.factory.create_planning_provider",
+                        lambda: FakeLLM())
+    monkeypatch.setattr("src.ui.script_api._llm_available", lambda: True)
+    client.post("/api/script/workspace",
+                files={"file": ("perm.md", "# 权限模式\n\n六种模式。", "text/markdown")},
+                data={"preset": "technical_explainer"})
+    r = client.post("/api/script/modification/propose",
+                    json={"intent": "把 Agent 部分讲浅一点"})
+    assert r.status_code == 200
+    p = r.json()["proposal"]
+    assert p["target"]["level"] == "narrative_unit"
+    assert "n_" in p["target"]["ref"]
+    assert p["change_intent"] == "把 Agent 部分讲浅一点"
+    assert p["operation"] == "simplify_narrative"
+    # M2：Expected Impact 三要素
+    assert p["expected_impact"]["scenes"]
+    assert p["expected_impact"]["voice_regeneration"] is True
+    assert "audio_manifest" in p["expected_impact"]["artifacts_stale"]
+
+
+def test_modification_propose_unresolved_returns_candidates(client, tmp_path):
+    """目标无法定位 → unresolved + 候选目标列表（不伪造 target）。"""
+    client.post("/api/script/workspace",
+                files={"file": ("perm.md", "# 权限模式\n\n六种模式。", "text/markdown")},
+                data={"preset": "technical_explainer"})
+    r = client.post("/api/script/modification/propose",
+                    json={"intent": "把不存在的主题讲浅一点"})
+    assert r.status_code == 200
+    j = r.json()
+    assert j["ok"] is False and j["unresolved"] is True
+    assert "proposal" not in j  # 无目标不产 Proposal
+
+
+def test_modification_approve_applies_and_bumps_version(client, tmp_path, monkeypatch):
+    """M3/M4/M6：Approval 后候选落盘 → script v2（v1 快照 immutable），内容变化。"""
+    monkeypatch.setattr("src.llm.factory.create_planning_provider",
+                        lambda: FakeLLM())
+    monkeypatch.setattr("src.ui.script_api._llm_available", lambda: True)
+    from src.utils.file_io import read_json
+    ws = Path(tmp_path / "script_ws")
+    client.post("/api/script/workspace",
+                files={"file": ("perm.md", "# 权限模式\n\n六种模式。", "text/markdown")},
+                data={"preset": "technical_explainer"})
+    text1 = read_json(str(ws / "planning" / "script.json")) \
+        ["sections"][0]["narration"][0]["text"]
+    r = client.post("/api/script/modification/propose",
+                    json={"intent": "把 Agent 部分讲浅一点"})
+    pid = r.json()["proposal"]["proposal_id"]
+    acc = client.post(f"/api/script/modification/{pid}/approve")
+    assert acc.status_code == 200
+    a = acc.json()["modification_accept"]
+    assert a["status"] == "accepted" and a["regenerate"] is True
+    assert a["version"] == 2  # M4：新版本
+    # M6：v1 快照 immutable（planning/script.versions/），根文件 = 候选
+    v1_snap = read_json(str(ws / "planning" / "script.versions" / "v1.json"))
+    assert v1_snap["sections"][0]["narration"][0]["text"] == text1
+    v2_text = read_json(str(ws / "planning" / "script.json")) \
+        ["sections"][0]["narration"][0]["text"]
+    assert v2_text != text1  # 候选已应用
+    assert v2_text.endswith("（讲得更浅）")
+    assert read_json(str(ws / "runtime" / "script_version.json"))["version"] == 2
+    # 批准后 audio checkpoint 清空——重跑链必须重生成音频（新旁白配新音频）
+    cp = read_json(str(ws / "runtime" / "checkpoint.json"))
+    assert "audio_generate" not in cp["stages"]
+
+
+def test_modification_approve_requires_type(client, tmp_path):
+    """非 modification 提案 → 400（领域 handler 类型守卫）。"""
+    client.post("/api/script/workspace",
+                files={"file": ("perm.md", "# 权限模式\n\n六种模式。", "text/markdown")},
+                data={"preset": "technical_explainer"})
+    r = client.post("/api/script/modification/xxx/approve")
+    assert r.status_code == 400

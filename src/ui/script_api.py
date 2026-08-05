@@ -379,6 +379,88 @@ async def accept_scene(proposal_id: str):
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
 
+# ── C-083 Modification Loop：修改意图 → Change Proposal → Approval → 应用 ──
+
+@router.post("/modification/propose")
+async def propose_modification(body: dict):
+    """用户修改意图 → Modification Proposal（AI 只产候选不落盘，A-007 语义）。
+
+    - intent 必填；target 定位失败（unresolved）→ 返回候选目标列表让用户选；
+    - 候选生成（LLM 改写 narration）失败 → fallback 原文本（不产新事实）；
+    - proposal 落 ProposalService（type=modification），approval 走既有链。
+    """
+    try:
+        from src.llm.factory import create_planning_provider
+        from src.modules.modification import (ExpectedImpact, ModificationProposal,
+                                              ModificationTarget, derive_impact,
+                                              generate_candidates, operation_for,
+                                              resolve_target)
+        from src.services.proposal import ProposalService
+        import uuid
+        raw = str(body.get("intent", "")).strip()
+        if not raw:
+            return JSONResponse({"ok": False, "error": "需要修改意图"},
+                                status_code=400)
+        result = resolve_target(DEFAULT_WS_DIR, raw)
+        if result["unresolved"]:
+            return {"ok": False, "unresolved": True,
+                    "candidates": result["candidates"], "intent": raw}
+        target = ModificationTarget(**result["target"])
+        llm = create_planning_provider() if _llm_available() else None
+        candidate = generate_candidates(llm, DEFAULT_WS_DIR, target, raw)
+        payload = ModificationProposal(
+            proposal_id=f"mod_{uuid.uuid4().hex[:8]}",
+            target=target,
+            change_intent=raw,
+            operation=operation_for(raw),
+            reason=f"用户意图：{raw}",
+            candidate=candidate,
+            expected_impact=ExpectedImpact(**derive_impact(DEFAULT_WS_DIR,
+                                                           {"target": target.model_dump()})),
+        )
+        svc = ProposalService(DEFAULT_WS_DIR)
+        svc.create({"proposal_id": payload.proposal_id, "type": "modification",
+                    "target": {"artifact_id": "script",
+                               "level": target.level, "ref": target.ref},
+                    "change_summary": raw, "impact_set": payload.expected_impact.scenes,
+                    "payload": payload.model_dump(),
+                    "decision_origin": "system_default"})
+        return {"ok": True, "proposal": payload.model_dump()}
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+@router.post("/modification/{proposal_id}/approve")
+async def approve_modification(proposal_id: str):
+    """Human Decision：接受 Modification Proposal → 候选落盘（script.json 新
+    版本，v1 immutable）→ regenerate 信号（前端触发既有生产链重跑）。"""
+    try:
+        from src.services.proposal import (ProposalService,
+                                           accept_modification_proposal)
+        store = ArtifactStore(DEFAULT_WS_DIR)
+        svc = ProposalService(DEFAULT_WS_DIR)
+        r = accept_modification_proposal(store, svc, proposal_id)
+        return _projection() | {"modification_accept": r}
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except KeyError as e:
+        return JSONResponse({"ok": False, "error": f"未知提案: {e}"},
+                            status_code=400)
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+def _llm_available() -> bool:
+    """按 config 判断 LLM 是否可用（无 key → fallback 原文，不中断）。"""
+    try:
+        from src.config import DEEPSEEK_API_KEY, ANTHROPIC_API_KEY
+        return bool(DEEPSEEK_API_KEY or ANTHROPIC_API_KEY)
+    except Exception:
+        return False
+
+
 @router.post("/open-folder")
 async def open_folder():
     """打开最终产物目录（Final Output Card 的 [Open Folder]，本地桌面动作）。"""

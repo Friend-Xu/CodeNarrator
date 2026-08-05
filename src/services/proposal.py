@@ -115,3 +115,16 @@ def reject_proposal(svc: ProposalService, proposal_id: str, reason: str = "") ->
     """Reject：不产生变更，可附理由（UserWorkflow 4.4；理由进会话上下文）。"""
     svc.transition(proposal_id, "rejected")
     return {"proposal_id": proposal_id, "status": "rejected", "reason": reason}
+
+
+def accept_modification_proposal(store, svc: ProposalService, proposal_id: str) -> dict:
+    """Accept Modification Proposal（C-083）：候选落盘（script.json 新版本，
+    v1 immutable——ArtifactStore 版本化）+ transition。返回 regenerate 信号。"""
+    prop = svc.get(proposal_id)
+    if prop["type"] != "modification":
+        raise ValueError(f"非 modification 提案: {proposal_id}")
+    from src.modules.modification import apply_candidate
+    v = apply_candidate(store, prop["payload"])
+    svc.transition(proposal_id, "accepted")
+    return {"proposal_id": proposal_id, "status": "accepted", "version": v,
+            "regenerate": True}

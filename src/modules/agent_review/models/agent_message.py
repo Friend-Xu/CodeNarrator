@@ -13,15 +13,16 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 REQUEST_TYPES = ("explanation", "summary", "context_view",
-                 "action_request")
+                 "action_request", "modification_request")
 
 
 class AgentRequest(BaseModel):
-    """结构化请求（解释/摘要/上下文视图/动作请求——动作请求只进治理）。"""
+    """结构化请求（解释/摘要/上下文视图/动作请求/修改请求——动作与修改
+    只进治理链；修改请求只分类不定位，C-083）。"""
 
     model_config = ConfigDict(extra="forbid")
 
     request_type: Literal["explanation", "summary", "context_view",
-                          "action_request"]
+                          "action_request", "modification_request"]
     subject: str = ""
     raw: str = Field(min_length=1)

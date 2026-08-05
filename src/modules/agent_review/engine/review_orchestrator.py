@@ -75,6 +75,31 @@ def _action_response(workspace_dir: str, subject: str) -> AgentResponse:
     )
 
 
+def _modification_response(workspace_dir: str) -> AgentResponse:
+    """修改意图入口提示（C-083）：只给闭环入口，不产修改、不落盘。
+
+    [Open Modification Proposal] → Change Proposal（AI 只产候选）→
+    Approval → 应用（Human Decision → Artifact Version）。
+    related_refs 锚定当前生产状态资产（F2：引用必须指向已存在归档）。
+    """
+    from src.modules.agent_review.providers import state_projection
+    try:
+        state = state_projection(workspace_dir)
+        refs = [{"source": "production_state", "ref": a["type"]}
+                for a in state.get("artifacts", [])][:5]
+    except Exception:
+        refs = []
+    return AgentResponse(
+        response_version="0.1",
+        type="modification_request",
+        context_ref={"artifact": "agent_context", "version": "001"},
+        content=("检测到修改意图。下一步：生成 Change Proposal？"
+                 "（[Open Modification Proposal] 进入修改闭环——"
+                 "AI 只产候选，落盘需人工确认）"),
+        related_refs=refs,
+    )
+
+
 def review(workspace_dir: str, message: str) -> dict:
     """User Message → AgentResponse（无状态；不修改 Artifact/不执行）。"""
     from src.modules.agent_review.engine.intent_parser import parse_intent
@@ -84,6 +109,8 @@ def review(workspace_dir: str, message: str) -> dict:
         resp = _explain_response(workspace_dir, subject)
     elif req.request_type in ("context_view", "summary"):
         resp = _context_response(workspace_dir, req.request_type == "summary")
+    elif req.request_type == "modification_request":
+        resp = _modification_response(workspace_dir)
     else:
         resp = _action_response(workspace_dir, subject)
     return resp.model_dump()
