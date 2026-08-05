@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from src.agent import mcp_server as tools
 from src.core.artifacts import ArtifactStore
+from src.modules.agent_context.api import router as agent_router
 from src.ui.events import _events, _subscribers, emit
 from src.ui.script_api import router as script_router
 
@@ -34,6 +35,8 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"],
 
 # A-012 剧本工作台（Script Domain 控制台：preset 卡 / Intent Diff / 状态投影）
 app.include_router(script_router)
+# M8-01（A-035/C-062）：Agent Context（只读投影 + build；无行动端点）
+app.include_router(agent_router)
 
 # 后台知识提取：素材收集立即返回，LLM 提取不阻塞 GUI（②知识卡显示"提取中"）
 _extraction_tasks: dict[str, asyncio.Task] = {}  # material_id -> task（内存态，重启丢失）

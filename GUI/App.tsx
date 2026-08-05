@@ -458,6 +458,17 @@ type RegenerationPlanView = {
   steps: { order: number; action: string; target: string; reason: string }[]
   status: 'generated' | 'reviewed' | 'dismissed'
 }
+// M8-01（C-062）：AgentContext——Agent 可消费的治理世界视图（只引用不复制事实）
+type AgentContextView = {
+  context_version: string
+  project: { workspace_id: string }
+  production_state: { artifact: string; version: string }
+  quality: { signals_ref: string[] }
+  impact: { reports_ref: string[] }
+  regeneration: { plans_ref: string[] }
+  capabilities: { related: string[] }
+  decision_log_ref: { latest: string }
+}
 type ScriptProj = {
   exists: boolean; workspace_dir: string
   preset: ScriptPreset | null
@@ -498,6 +509,8 @@ function ScriptWorkspaceView() {
   const [impactReport, setImpactReport] = useState<ImpactReportView | null>(null)
   // M7-03（C-059）：Regeneration Plan 对话框（生产恢复建议图，无执行动作）
   const [planReport, setPlanReport] = useState<RegenerationPlanView | null>(null)
+  // M8-01（C-062）：AgentContext Inspector——未来 Agent 的"眼睛"（只读引用）
+  const [agentCtx, setAgentCtx] = useState<AgentContextView | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const load = useCallback(async () => {
     try { const r = await fetch(`${BACKEND}/api/script/workspace`); if (r.ok) setProj(await r.json()) } catch { /* 后端不可达 */ }
@@ -713,6 +726,22 @@ function ScriptWorkspaceView() {
     } catch { setNotice('后端不可达：计划生成失败') }
     setBusy(null)
   }
+  // M8-01（C-062）：Context build（确定性聚合，无 LLM；只读投影）
+  const buildAgentCtx = async () => {
+    setBusy('ctx')
+    try {
+      const r = await fetch(`${BACKEND}/api/agent/context/build`, { method: 'POST' })
+      const j = await r.json()
+      if (j.context_version) setAgentCtx(j)
+      else setNotice(j.error ?? 'Context build 失败')
+    } catch { setNotice('后端不可达：Context build 失败') }
+    setBusy(null)
+  }
+  useEffect(() => { if (proj?.exists) {
+    (async () => {
+      try { const r = await fetch(`${BACKEND}/api/agent/context`); if (r.ok) { const j = await r.json(); if (j?.context_version) setAgentCtx(j) } } catch { /* 后端不可达 */ }
+    })()
+  } }, [proj?.exists])
   // M7-04（C-060）：人工授权门——approval 创建 + 批准/拒绝（F3 user only）
   const decidePlan = async (planId: string, approve: boolean) => {
     setBusy(approve ? 'approve' : 'reject')
@@ -957,6 +986,48 @@ function ScriptWorkspaceView() {
                 {/* C-057 F5 / C-058 ⑥ / C-059 ①：只能查看（Impact/Plan 已实现；Execution Approval 待 M7-04）；无 Regenerate/Apply/Fix/Run Now/Execute */}
                 <Button size="small" variant="outlined" startIcon={busy === 'impact' ? <CircularProgress size={12} color="inherit" /> : <AutoAwesomeRounded />} onClick={runImpact} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1', fontSize: 12 }}>{busy === 'impact' ? '分析中…' : 'View Impact'}</Button>
                 <Button size="small" variant="outlined" startIcon={busy === 'plan' ? <CircularProgress size={12} color="inherit" /> : <LayersRounded />} onClick={runPlan} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1', fontSize: 12 }}>{busy === 'plan' ? '规划中…' : 'View Regeneration Plan'}</Button>
+              </Stack>
+            </>}
+      </Paper>
+
+      {/* ⑥c Agent Context Inspector（M8-01，C-062：Agent 可消费的治理世界视图——只引用不复制事实） */}
+      <Paper variant="outlined" sx={{ mt: 2, p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.2 }}>
+          <Box>
+            <Typography sx={{ fontWeight: 800 }}>Agent Context Inspector</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>M8-01 治理世界视图（Projection 非 Memory）——只引用版本不复制事实；Agent 动作必须经治理接口（AgentActionProposal → Review → Proposal → Approval → Runtime）。</Typography>
+          </Box>
+          <Button size="small" variant="outlined" startIcon={busy === 'ctx' ? <CircularProgress size={13} color="inherit" /> : <AutoAwesomeRounded />} onClick={buildAgentCtx} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>{busy === 'ctx' ? '构建中…' : 'Build Context'}</Button>
+        </Stack>
+        {!agentCtx
+          ? <Typography variant="body2" color="text.secondary">未构建——点击「Build Context」生成确定性只读上下文（无 LLM；runtime/agent_context.json 为 Derived Cache）。</Typography>
+          : <>
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" sx={{ mb: 1.2 }}>
+                <Chip size="small" label={`context v${agentCtx.context_version}`} sx={{ bgcolor: '#eef0ff', color: '#5264c8', fontWeight: 700, fontSize: 10.5 }} />
+                <Chip size="small" label={`workspace: ${agentCtx.project.workspace_id}`} sx={{ bgcolor: '#f3f5f8', color: '#6b7280', fontWeight: 700, fontSize: 10.5 }} />
+                <Chip size="small" label={`production_state: ${agentCtx.production_state.artifact} ${agentCtx.production_state.version}`} sx={{ bgcolor: '#f3f5f8', color: '#6b7280', fontWeight: 700, fontSize: 10.5 }} />
+              </Stack>
+              <Stack spacing={.6}>
+                {[
+                  { label: 'Quality Signals', items: agentCtx.quality.signals_ref },
+                  { label: 'Impact Reports', items: agentCtx.impact.reports_ref },
+                  { label: 'Regeneration Plans', items: agentCtx.regeneration.plans_ref },
+                ].map((g) => (
+                  <Paper key={g.label} variant="outlined" sx={{ px: 1.4, py: .9, borderRadius: 2, borderColor: '#e9ebf2', bgcolor: '#fafbfe', display: 'flex', alignItems: 'center', gap: 1.2 }}>
+                    <Typography sx={{ fontSize: 12, fontWeight: 800, color: '#8a91a0', width: 150 }}>{g.label}</Typography>
+                    <Typography variant="caption" color="text.secondary" sx={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.items.length === 0 ? '（无）' : g.items.join(' · ')}</Typography>
+                    <Chip size="small" label={`${g.items.length}`} sx={{ bgcolor: '#eef0ff', color: '#5264c8', fontWeight: 700, fontSize: 10 }} />
+                  </Paper>
+                ))}
+                <Paper variant="outlined" sx={{ px: 1.4, py: .9, borderRadius: 2, borderColor: '#e9ebf2', bgcolor: '#fafbfe', display: 'flex', alignItems: 'center', gap: 1.2 }}>
+                  <Typography sx={{ fontSize: 12, fontWeight: 800, color: '#8a91a0', width: 150 }}>Capabilities</Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{agentCtx.capabilities.related.join(' · ')}</Typography>
+                  <Chip size="small" label="related" sx={{ bgcolor: '#eaf8f1', color: '#16845b', fontWeight: 700, fontSize: 10 }} />
+                </Paper>
+                <Paper variant="outlined" sx={{ px: 1.4, py: .9, borderRadius: 2, borderColor: '#e9ebf2', bgcolor: '#fafbfe', display: 'flex', alignItems: 'center', gap: 1.2 }}>
+                  <Typography sx={{ fontSize: 12, fontWeight: 800, color: '#8a91a0', width: 150 }}>Decision Log</Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ flex: 1 }}>{agentCtx.decision_log_ref.latest || '（无）'} · 只读（C-062 ⑤）</Typography>
+                </Paper>
               </Stack>
             </>}
       </Paper>
