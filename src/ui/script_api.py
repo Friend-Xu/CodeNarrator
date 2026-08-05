@@ -147,7 +147,8 @@ def _production_chain(workspace_dir: str) -> dict:
         doc = store.read(aid)
         return {"done": doc is not None,
                 "version": doc["version"] if doc else 0,
-                "stale": store.is_stale(aid) if doc else False}
+                "stale": store.is_stale(aid) if doc else False,
+                "generated_from": doc.get("generated_from", []) if doc else []}
 
     chain = {
         "audio": stage("audio_manifest"),
@@ -186,6 +187,19 @@ def _production_chain(workspace_dir: str) -> dict:
     chain["audio"]["expected_chapters"] = expected
     chain["audio"]["completed_chapters"] = completed
     chain["audio"]["failed_chapters"] = failed
+    # C-087（ADR-001）：source_version 声明——Timeline IR = 唯一 Source
+    # Version；派生 Artifact 声明其来源（render/final 取 generated_from
+    # 真实引用；audio 取当前 timeline 版本——与 timeline 同源于当前
+    # narrative 状态）。投影只读派生，不写 artifact（V1 读不写纪律）。
+    tl_ver = chain["timeline"]["version"] if chain["timeline"]["done"] else 0
+    for aid in ("audio", "render", "final"):
+        st = chain.get(aid) or {}
+        gf = next((e.get("version") for e in st.get("generated_from", [])
+                   if e.get("artifact") == "timeline"), None)
+        if aid == "audio":
+            st["source_version"] = f"timeline_v{tl_ver}" if tl_ver else None
+        else:
+            st["source_version"] = f"timeline_v{gf}" if gf else None
     final = store.read("final_artifact")
     if final:
         # 直读 artifact 元数据（快照）——不重新计算 duration / 不读上游
@@ -502,6 +516,26 @@ async def approve_modification(proposal_id: str):
     except KeyError as e:
         return JSONResponse({"ok": False, "error": f"未知提案: {e}"},
                             status_code=400)
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+@router.post("/modification/rollback")
+async def rollback_modification(body: dict):
+    """C-087 A4（ADR-001）：rollback = 创建新版本（历史不可变）。
+
+    target_version 快照内容 → script 新版本（vN+1，operation=rollback）
+    → 清 checkpoint audio（重生成信号）。UI 交互后置（C-087 无 UI）。
+    """
+    try:
+        from src.services.rollback import rollback_script
+        target = int(body.get("target_version", 0))
+        if target < 1:
+            raise ValueError("target_version 必须 ≥ 1")
+        r = await asyncio.to_thread(rollback_script, DEFAULT_WS_DIR, target)
+        return _projection() | {"rollback": r}
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
     except Exception as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
