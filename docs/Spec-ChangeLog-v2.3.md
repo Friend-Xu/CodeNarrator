@@ -40,7 +40,8 @@
 | A-030 | M7-01 Production State Projection Contract（Artifact Graph 状态的人类可读投影：不产生状态 / state=current|stale|missing|unknown（State≠Quality）/ stale 只消费 generated_from+stale_edges / 不注册 ArtifactStore 存 runtime/ / GUI 无执行动作） | 边界冻结（M7） | 模块管线（production_intelligence）/ UI（Production Overview） | ✅ 已冻结（M7-01 Frozen Contract 2026-08-05；实现完成 8dbf236，735 tests） |
 | A-031 | M7-02 Production Impact Analysis Contract（根据 Artifact Graph 版本变化生成受影响范围解释性投影：不拥有依赖事实 / impact=direct|transitive（禁 severity）/ 不产生 Regeneration Plan / 快照存 runtime/impact_reports/ / GUI 只 View Impact+Export） | 边界冻结（M7） | 模块管线（production_intelligence）/ UI（Production Overview） | ✅ 已冻结（M7-02 Frozen Contract 2026-08-05；实现完成 5c1dd74，744 tests） |
 | A-032 | M7-03 Production Regeneration Planning Contract（生产恢复建议图：根据 Impact Report + Artifact Graph 生成可审查的重新生产步骤计划——不执行/不批准/不修改；Step 来自 Capability Registry 引用既有 run_*；状态 Literal[generated,reviewed,dismissed] 无 approved） | 边界冻结（M7） | 模块管线（production_intelligence）/ UI（Production Overview） | ✅ 已冻结（M7-03 Frozen Contract 2026-08-05；实现完成 06c9d96，757 tests） |
-| A-033 | M7-04 Execution Approval Contract（Production Intelligence 最后一步：将 RegenerationPlan 转换为经过人工授权的 Execution Request，不创造新执行系统；Approval 是治理事件非 Plan 状态；approved_by Literal[user] 禁 ai；Plan stale 校验；ExecutionApproved 事件与 Runtime 事件分离） | 边界冻结（M7） | 模块管线（production_intelligence）/ UI（Production Overview） | ✅ 已冻结（M7-04 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
+| A-033 | M7-04 Execution Approval Contract（Production Intelligence 最后一步：将 RegenerationPlan 转换为经过人工授权的 Execution Request，不创造新执行系统；Approval 是治理事件非 Plan 状态；approved_by Literal[user] 禁 ai；Plan stale 校验；ExecutionApproved 事件与 Runtime 事件分离） | 边界冻结（M7） | 模块管线（production_intelligence）/ UI（Production Overview） | ✅ 已冻结（M7-04 Frozen Contract 2026-08-05；实现完成 510e82c，766 tests） |
+| A-034 | M8 Assisted Production Agent Contract（AI 理解生产状态/协助决策准备，不拥有生产权限：Agent 不是 Runtime / AgentResponse 不是事实 / Agent 不创造 Proposal / Agent Memory 禁成为事实存储；NO Apply/Approve/Execute/Modify Artifact；先冻结边界再决定是否引入模型） | 边界冻结（M8） | 模块管线（production_agent 未来）/ UI（Production Assistant 未来） | ✅ 已冻结（M8-00 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
 
 ## 二、审计发现（三文档一致性审计，2026-08-03）
 
@@ -1881,6 +1882,59 @@ GUI: Regeneration Plan 对话框 → [Approve Execution] / [Reject]；
       测试
 类型: 边界冻结（M7） | 涉及: 模块管线（production_intelligence）/
       UI（Production Overview）| 状态: ✅ 已冻结（用户裁决
+      2026-08-05；契约冻结，实现未开始）
+```
+
+**C-061 M8 Assisted Production Agent Boundary（用户裁决 2026-08-05）**
+
+```
+动机: M1~M7 形成的不只是"AI 视频编辑器"，而是 Governed Creative
+      Production System（受治理的创作生产系统）——核心链 Intent →
+      Generation → Artifact Graph → Timeline Fact Layer → Human
+      Correction → Quality Observation → Production Intelligence →
+      Human-approved Execution。M7-04 后系统已具备：能知道哪里坏
+      （M6 Signal）/ 解释为什么坏（M6 Report）/ 分析影响（M7
+      Impact）/ 规划恢复（M7 Plan）/ 请求执行权限（M7 Approval）/
+      调用已有能力恢复（M7 Runtime）——闭环生产系统。M8 若直接叫
+      Automation，容易破坏 M1~M7 治理体系（AI 发现字幕问题 → AI
+      生成 patch → AI apply → 自动重渲染 = 退化成普通 AI Agent，
+      破坏 M5 Human Correction / M6 Signal≠Decision / M7 Approval
+      Boundary）。改名 Assisted Production Agent Contract。
+定位: AI 可以理解生产状态，可以协助用户完成决策准备，但不拥有生产
+      权限（AI Observer + AI Analyst + AI Proposal Assistant；
+      NO Apply / Approve / Execute / Modify Artifact）。
+核心边界（四条冻结条款）:
+  1. Agent 不是 Runtime——Agent → read（Artifact Graph / Quality
+     Report / Impact Report / Regeneration Plan）→ Human
+     Decision；禁止 Agent → Runtime → Artifact
+  2. Agent 输出仍然不是事实——新增 AgentResponse（type:
+     explanation | recommendation），不是 Artifact / Signal /
+     Proposal / Patch；允许 {"type":"explanation",
+     "context":"timeline_v2", "message":"final_artifact stale
+     because timeline changed after render"}；禁止
+     {"patch":{"apply":true}}
+  3. Agent 不创造 Proposal——现有链 Quality Signal → Assisted
+     Proposal → Human Review → M5 Correction Proposal 不被 Agent
+     插入；Agent 只 explain / summarize / prepare context；
+     Human creates Proposal（否则 Agent 变成决策源）
+  4. Agent Memory 禁止成为事实存储——不做 agent_memory/
+     decisions.json / preferences.json（第二套状态系统）；坚持
+     ArtifactStore = Truth / DecisionLog = Governance / Runtime =
+     Execution；Agent 只是消费者
+能力范围（M8-01~03，实现时逐个冻结）:
+  M8-01 Production Explanation——"为什么最终视频需要重新生成？"
+    （读 timeline 版本差 + stale 边 → 解释，非操作）
+  M8-02 Regeneration Assistant——解释 M7 Plan（Step / Reason /
+    Risk），不能 execute()
+  M8-03 Conversational Review——统一 Quality Dashboard /
+    Production State / Impact / Plan 为 Production Assistant
+    （[View Plan] [Request Approval] 而非 [Fix Now]）
+路线: M8-00 Contract → M8-01 Context Assembly → M8-02 Explanation
+      Engine → M8-03 Review Assistant GUI → M9 Agent Evaluation
+注记: 先冻结 Agent 边界，再决定是否引入模型（LLM 引入决定后置——
+      M8-01~03 可能先确定性模板，模型是未来选择）
+类型: 边界冻结（M8） | 涉及: 模块管线（production_agent 未来）/
+      UI（Production Assistant 未来）| 状态: ✅ 已冻结（用户裁决
       2026-08-05；契约冻结，实现未开始）
 ```
 
