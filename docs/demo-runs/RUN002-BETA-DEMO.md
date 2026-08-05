@@ -124,3 +124,47 @@ C-082 核心验收：**第一次打开产品 → 30 分钟内 → 完成一次�
 | D 修改闭环（两次意图 + 审批） | 14:56 → 14:59:56 | ~4min |
 | 重生成链 v2 | 14:59:56 → 15:01:11 | ~75s |
 | **总计** | 14:38 → 15:01 | **~23min**（在 30min 验收窗口内，扣除 P0 重试） |
+
+---
+
+# Addendum — C-084 定点验证（2026-08-05 15:20）
+
+用户裁决：批准 C-084（Modification Resolver Compatibility Patch），范围限定为
+中文数字章节解析 + 提示修正 + 测试补齐；定点验证不重跑完整 23 分钟。
+
+## 修复内容
+
+| 项 | 变更 |
+|----|------|
+| resolver.py | `_tokens` 中文数字映射（三→3、十→10、二十三→23，一~九十九；`_cn_numeral_to_int` 纯确定性，无 NLP） |
+| GUI/App.tsx | unresolved 提示改为实际支持的形式（"第 3 章 / Scene 12 / 'Agent Boundary'"） |
+| tests/test_modification_resolver.py | 新增 12 用例（token 形态 ×7 + 契约表 ×4 + unresolved ×1） |
+
+全量测试：**870 passed**（858 + 12 新增），无回归。
+
+## 定点验证结果
+
+| Step | 输入 | 结果 | 状态 |
+|------|------|------|------|
+| V-1 | "把第三章讲浅一点" | 不再 unresolved；解析到 ch_03_s01（scene 层优先既有语义） | **PASS** |
+| V-2 | Change Proposal | Target："把第三章讲浅一点"+ simplify_narrative；Impact：Scenes ch_03_s01 · Timeline 109.1-129.8 · Voice 重生成 · 失效链；候选 n_007 口语化改写 | PASS |
+| V-3 | 批准并重新生成 | script v2→**v3**（v1/v2 快照保留，M6）→ audio v4 → timeline v3 → final v3 | **PASS** |
+
+闭环成立：`第三章`（中文数字）→ ch_03 范围 → Proposal → Approval → 版本 → 重生成。
+
+## Beta 状态更新
+
+```
+C-082 Demo Validation            ⚠️ → ✅（P0 收口）
+C-083 Modification Loop          ✅（主体 + P0 修复验证）
+C-084 Resolver Patch             ✅（已实施 + 定点验证）
+Run #002                         ⚠️ → ✅（addendum 收口）
+```
+
+**CodeNarrator 进入 Beta Candidate 状态**（P1 #2/#3/#4 为 Polish 项不阻断；
+#5/#6/#7 为 Post-Beta Backlog）。
+
+## 遗留（不随 C-084 处理）
+
+- P1 #4 render stale：登记 Product Polish / Dependency Consistency，后续单独 ADR
+- P2 #5 "第X章"→scene 语义策略：Post-Beta Backlog

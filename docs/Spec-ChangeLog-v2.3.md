@@ -2769,6 +2769,35 @@ F6 Product Boundary ✅ PASS:
       agent_review / GUI/App.tsx / src/ui/script_api.py | 状态:
       ✅ 已冻结（用户裁决 2026-08-05；实施需按契约单独授权）
 
+**C-084 Modification Resolver Compatibility Patch（P0 收口契约，用户裁决 2026-08-05）**
+
+```
+动机: Run #002 判定——C-083 闭环主体成立（Intent → Target
+      Resolver → Change Proposal → Impact → Approval → Artifact
+      Version → Regeneration 全链走通），但 P0 #1: 中文数字
+      "第X章"解析失败（resolver 正则只匹配阿拉伯数字），用户最
+      自然的表达（"第三章"/"第十章"）必失败；且错误提示用中文
+      数字示例，照提示输入必失败。属于自然语言覆盖率→Resolver
+      robustness，不是架构问题
+① 目标: 让中文自然表达稳定进入已有 Modification Loop——中文
+  数字章节解析（一~九十九，纯确定性映射无 NLP）+ 错误提示修正
+  （示例改用解析器实际支持的形式）+ Resolver 测试补齐
+② 禁止: 新 Intent System / Agent Planning / 通用 NLP / Chapter
+  Reasoning Engine；不动 Modification 架构 / Proposal 模型 /
+  Impact / Approval / Render dependency / Chapter semantics
+③ 测试表: "把第三章讲浅一点"→ch_03 / "把第十章缩短一点"→ch_10
+  / "第23章重新解释"→ch_23 / "把 Agent Boundary 讲浅一点"→
+  keyword path 保持
+④ 明确不进入: #5 "第3章"改整章还是 scene（语义策略非 bug，
+  Post-Beta Backlog）；#4 render stale（Artifact dependency
+  graph 深层问题——final artifact != latest render，登记 P1
+  Product Polish/Dependency Consistency，后续单独 ADR）
+类型: 规则修订（resolver 输入兼容） | 涉及: src/modules/
+      modification/resolver.py + 错误提示 + tests | 状态:
+      ✅ 已冻结（用户裁决 2026-08-05，范围限定；实施顺序: 提交
+      RUN002 evidence → 冻结契约 → resolver patch → 单元测试 →
+      定点验证 → Run #002 addendum → 再裁决 Beta Candidate）
+
 ## 三、销账规则
 
 - 每项落回对应文档后，状态改为"已同步"并注明落回位置
