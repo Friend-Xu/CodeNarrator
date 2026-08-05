@@ -2620,6 +2620,45 @@ F6 Product Boundary ✅ PASS:
 类型: 边界冻结（Phase 1-B Implementation Contract） | 涉及:
       GUI/App.tsx / src/ui/script_api.py（仅只读字段）| 状态:
       ✅ 已冻结（用户裁决 2026-08-05；实施需按契约单独授权）
+```
+
+**C-080 Capability Migration Review（能力迁移盘点，用户裁决 2026-08-05）**
+
+```
+动机: Phase 1-C 与前两阶段性质不同（1-A 删入口 / 1-B 加投影 /
+      1-C 把旧 Runtime 仍有价值的用户能力重新安置到 Production
+      Workspace）。最大风险是把旧 Runtime 概念搬进新 Workspace
+      导致两世界复活。C-080 是盘点不是实施方案——回答哪些能力
+      属于产品能力，哪些只是旧 Runtime 实现痕迹。
+① 8 项逐项裁决（代码事实核查）:
+  1) Step Approval → **C 类禁止迁移**（approve_step 写 M1 script
+     资产 step.status，驱动旧 Runtime；新链确认已由 scene accept
+     Proposal 链承担；Story 级显式确认若 Beta 需要=新功能单独裁决）
+  2) Voice Direction → **A 类迁入 Scene Card Voice 展示**（新链
+     audio_runtime 确定性映射：script_ws 无 voice_identity 资产 →
+     preset.voice_direction style→voice_id；"选择声音"=换 preset）
+  3) Visual Direction → **A 类迁入 Scene Card Visual 展示**
+     （preset.visual_direction + scene visual_goal/shot_plan 已投影）
+  4) Subtitle/SRT → **A 类迁入**（timeline 资产已有 subtitle track，
+     boundaries projection 非 LLM；_timeline_projection 已返回）
+  5) 配音生成入口 → 生成入口已覆盖（Run Production Chain）；
+     **试听断链 = B 类**（media 端点不服务 script_ws/audio/，
+     audio_manifest 无 path 投影——文件服务扩展非 Runtime 修改）
+  6) 素材管理 → **删除**（甄别修正: Beta 用户无旧链数据，Developer
+     View 展示空 legacy 无意义；旧链目录冻结即可）
+  7) 知识事实审阅 → **删除**（同甄别修正）
+  8) 决策记录 → **延后 Beta 后**（B 类只读 proposal history 投影）
+② 两个重点审查: Step Approval 确认驱动 Runtime（C 类）——新链
+  不得恢复 "Story → Approve → Pipeline continue"；Voice/Visual 是
+  Scene Design 展示（Scene Card 语言）非工具调用（不得变成配置面板）
+③ Migration Boundary: allowed = GUI + Projection（B 类只读扩展单独
+  登记）；forbidden = Runtime/Artifact/Pipeline/Agent/第七区/新测试
+  框架/恢复 Pipeline 确认流
+④ Phase 1-C 实施契约候选: Scene Card 产品化（A 类）/ Subtitle 预览
+  （A 类）/ 音频试听（B 类单独登记）；延后: Step Approval 重表达、
+  决策记录投影、legacy 清理
+类型: 能力迁移盘点 | 涉及: docs | 状态: ✅ 已冻结（用户裁决
+      2026-08-05；Phase 1-C 实施契约需在此基础上单独冻结）
 
 ## 三、销账规则
 
