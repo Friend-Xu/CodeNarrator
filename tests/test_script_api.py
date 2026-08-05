@@ -641,3 +641,78 @@ class TestC086BImportJob:
         assert j["status"] == "completed"
         assert j["stage_index"] == 3
         assert j["stage_label"] == "完成"
+
+
+# ── P1 #3（Post-Beta Polish）：Accept 一致性——响应即投影，reload state identical ──
+
+class TestP13AcceptConsistency:
+    """Accept/Approve 响应 = 完整最新投影；GUI 无需再等轮询；重复操作被拒。
+
+    验证：Accept → reload → state identical（P1 #3 验收）。
+    """
+
+    def _create(self, client):
+        client.post("/api/script/workspace",
+                    files={"file": ("perm.md", "# 权限模式\n\n六种模式。",
+                                    "text/markdown")},
+                    data={"preset": "documentary_story@1"})
+
+    def test_scene_proposals_projected_until_accepted(self, client):
+        """propose 响应投影列出待确认；accept 响应投影不再含该提案。"""
+        self._create(client)
+        r = client.post("/api/script/scenes/propose")
+        handoff = r.json()["scene_handoff"]
+        assert len(handoff["created"]) >= 1
+        pend = r.json()["pending_scene_proposals"]
+        assert {p["step_id"] for p in pend} == set(handoff["created"])
+        step_id = handoff["created"][0]
+        acc = client.post(f"/api/script/scenes/cr_scene_{step_id}/accept")
+        assert acc.status_code == 200
+        pend2 = acc.json()["pending_scene_proposals"]
+        assert step_id not in {p["step_id"] for p in pend2}
+
+    def test_accept_response_matches_reload(self, client):
+        """Accept 响应投影与随后 GET workspace 一致（reload state identical）。"""
+        self._create(client)
+        handoff = client.post("/api/script/scenes/propose").json()["scene_handoff"]
+        step_id = handoff["created"][0]
+        acc = client.post(f"/api/script/scenes/cr_scene_{step_id}/accept").json()
+        ws = client.get("/api/script/workspace").json()
+        for key in ("pending_scene_proposals", "scenes", "production",
+                    "corrections", "timeline"):
+            assert acc[key] == ws[key]
+        # 场景卡已确认（真实状态派生，非前端本地标记）
+        confirmed = [s["step_id"] for ch in ws["scene_plan"]["chapters"]
+                     for s in ch["steps"] if s.get("scene", {}).get("confirmed")]
+        assert step_id in confirmed
+
+    def test_duplicate_accept_rejected(self, client):
+        """重复 accept → 400（列表已随投影消失；后端仍防御重复决策）。"""
+        self._create(client)
+        handoff = client.post("/api/script/scenes/propose").json()["scene_handoff"]
+        step_id = handoff["created"][0]
+        assert client.post(
+            f"/api/script/scenes/cr_scene_{step_id}/accept").status_code == 200
+        assert client.post(
+            f"/api/script/scenes/cr_scene_{step_id}/accept").status_code == 400
+
+    def test_modification_approve_response_is_full_projection(self, client,
+                                                              tmp_path,
+                                                              monkeypatch):
+        """approve 响应 = 完整投影（GUI setProj(j) 即一致，无需再 load）。"""
+        monkeypatch.setattr("src.llm.factory.create_planning_provider",
+                            lambda: FakeLLM())
+        monkeypatch.setattr("src.ui.script_api._llm_available", lambda: True)
+        _build_production_chain(client, tmp_path)
+        r = client.post("/api/script/modification/propose",
+                        json={"intent": "把 Agent 部分讲浅一点"})
+        pid = r.json()["proposal"]["proposal_id"]
+        acc = client.post(f"/api/script/modification/{pid}/approve")
+        assert acc.status_code == 200
+        j = acc.json()
+        assert j["modification_accept"]["version"] == 2  # script v2 已应用
+        assert j["exists"] is True                       # 响应即完整投影
+        ws = client.get("/api/script/workspace").json()
+        for key in ("pending_scene_proposals", "production", "timeline",
+                    "scene_plan"):
+            assert j[key] == ws[key]

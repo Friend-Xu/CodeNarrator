@@ -111,6 +111,18 @@ def _projection() -> dict:
                 else:
                     s["scene"] = None
 
+    # P1 #3：Scene Proposal 待确认列表——真实状态派生（ProposalService），
+    # GUI 不拥有本地事实（Accept 后列表消失；reload 后 state identical）
+    from src.services.proposal import ProposalService
+    pending_scene_proposals = []
+    for p in ProposalService(str(ws)).get_pending():
+        if (p.get("type") == "creation"
+                and p.get("target", {}).get("artifact_id") == "scene"):
+            pending_scene_proposals.append({
+                "proposal_id": p["proposal_id"],
+                "step_id": p.get("target", {}).get("step_id"),
+            })
+
     return {
         "exists": True,
         "workspace_dir": str(ws),
@@ -125,6 +137,8 @@ def _projection() -> dict:
         "script": _read(ws / "planning" / "script.json"),
         "outline": _read(ws / "planning" / "outline.json"),
         "scene_plan": plan,
+        # P1 #3：Scene Proposal 待确认列表（真实状态派生；Accept 后消失）
+        "pending_scene_proposals": pending_scene_proposals,
         # M4-06B（C-047 ③）：生产链投影——done/stale 来自 Artifact 存在性
         # + 版本边纯计算（只读派生）；final 卡直读 final_artifact 元数据，
         # GUI 不重新拼事实（C-047 ①）
@@ -436,6 +450,10 @@ async def accept_scene(proposal_id: str):
             raise ValueError(f"提案已应用: {proposal_id}")
         version = apply_scene(store, prop["payload"]["scene"], proposal_id)
         svc.transition(proposal_id, "accepted")
+        from src.ui.events import emit
+        emit("SceneAccepted", {"proposal_id": proposal_id,
+                               "step_id": prop["target"].get("step_id"),
+                               "version": version})
         asset_id = (f"scene_{prop['payload'].get('scene_id')}"
                     if prop["payload"].get("scene_id") else "scene")
         return _projection() | {"scene_accept": {
@@ -510,6 +528,9 @@ async def approve_modification(proposal_id: str):
         store = ArtifactStore(DEFAULT_WS_DIR)
         svc = ProposalService(DEFAULT_WS_DIR)
         r = accept_modification_proposal(store, svc, proposal_id)
+        from src.ui.events import emit
+        emit("ModificationApplied", {"proposal_id": proposal_id,
+                                     "version": r.get("version")})
         return _projection() | {"modification_accept": r}
     except ValueError as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
