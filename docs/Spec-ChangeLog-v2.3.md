@@ -43,7 +43,8 @@
 | A-033 | M7-04 Execution Approval Contract（Production Intelligence 最后一步：将 RegenerationPlan 转换为经过人工授权的 Execution Request，不创造新执行系统；Approval 是治理事件非 Plan 状态；approved_by Literal[user] 禁 ai；Plan stale 校验；ExecutionApproved 事件与 Runtime 事件分离） | 边界冻结（M7） | 模块管线（production_intelligence）/ UI（Production Overview） | ✅ 已冻结（M7-04 Frozen Contract 2026-08-05；实现完成 510e82c，766 tests） |
 | A-034 | M8 Assisted Production Agent Contract（AI 理解生产状态/协助决策准备，不拥有生产权限：Agent 不是 Runtime / AgentResponse 不是事实 / Agent 不创造 Proposal / Agent Memory 禁成为事实存储；NO Apply/Approve/Execute/Modify Artifact；先冻结边界再决定是否引入模型） | 边界冻结（M8） | 模块管线（production_agent 未来）/ UI（Production Assistant 未来） | ✅ 已冻结（M8-00 Frozen Contract 2026-08-05；① 条款表述修正 2026-08-05：禁的是绕过 Governance 的 Agent→Runtime→Artifact，非禁止 Agent 参与生产） |
 | A-035 | M8-01 Production Agent Context Layer Contract（Agent 可消费的治理世界视图 + AgentActionProposal 输出：Context 是 Projection 非存储 / 只引用版本不复制事实 / related_capabilities 非 available_actions / Decision Log 只读；AI=受治理约束的 Operator 非只读 Copilot） | 边界冻结（M8） | 模块管线（production_agent）/ UI（Production Assistant） | ✅ 已冻结（M8-01 Frozen Contract 2026-08-05；实现完成 cde024f，779 tests） |
-| A-036 | M8-02 Production Explanation Engine Contract（生产事实解释器：Production Context → Explanation → Human Understanding；Explanation≠Fact/≠Action/≠Recommendation；Evidence required / Context version anchored / v0.1 无 LLM（确定性模板）） | 边界冻结（M8） | 模块管线（explanation）/ UI（Explanation Panel） | ✅ 已冻结（M8-02 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
+| A-036 | M8-02 Production Explanation Engine Contract（生产事实解释器：Production Context → Explanation → Human Understanding；Explanation≠Fact/≠Action/≠Recommendation；Evidence required / Context version anchored / v0.1 无 LLM（确定性模板）） | 边界冻结（M8） | 模块管线（explanation）/ UI（Explanation Panel） | ✅ 已冻结（M8-02 Frozen Contract 2026-08-05；实现完成 b488c71，788 tests） |
+| A-037 | M8-03 Production Conversational Review Contract（受治理生产审查的对话接口：Conversation 是 Interface 非 Authority / Chat Message ≠ Intent / AgentResponse 结构化（type Literal 4 值，禁 execute/apply）/ Session Memory 关闭即丢；AI 只能推动治理链不能替代治理链） | 边界冻结（M8） | 模块管线（agent_review）/ UI（Production Assistant Panel） | ✅ 已冻结（M8-03 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
 
 ## 二、审计发现（三文档一致性审计，2026-08-03）
 
@@ -2076,6 +2077,86 @@ GUI: Explanation Panel（不做聊天窗口）——Production State Final
      action:"execute_render"
 类型: 边界冻结（M8） | 涉及: 模块管线（explanation）/ UI
       （Explanation Panel）| 状态: ✅ 已冻结（用户裁决
+      2026-08-05；契约冻结，实现未开始）
+```
+
+**C-065 M8-03 Conversation Boundary（用户裁决 2026-08-05）**
+
+```
+动机: M8-00~02 解决"AI 能看见什么 / 能理解什么 / 能解释什么"；
+      M8-03 才开始解决"人如何通过 AI 参与生产治理"。最大风险是
+      做成普通 ChatGPT 聊天框，逐渐演化成"用户：帮我修一下视频 →
+      Agent：我执行 render / 修改 timeline"——破坏 M3~M7 治理链。
+      定位：Conversational Interface for Governed Production
+      Review，不是 Autonomous Production Agent。
+核心边界（两条冻结条款）:
+  1. Conversation 是 Interface，不是 Authority——聊天上下文不能
+     成为事实来源；禁止 conversation_memory.json / agent_state.json
+     / assistant_decision.json（第二套 Truth）；唯一来源 =
+     ArtifactStore / DecisionLog / Runtime Events
+  2. Chat Message ≠ Intent——"重新生成一下"不能直接转换
+     ExecutionApproval；必须 User Message → Intent Interpretation
+     → Human Confirmed Action → Existing Governance Flow；
+     "为什么最终视频不能发布？" → Explanation Request（直接回答）；
+     "重新生成最终视频" → 只能生成 Action Request Candidate，
+     不能执行 run_final_composition()
+```
+
+**C-066 M8-03 Agent Response Boundary（用户裁决 2026-08-05）**
+
+```
+AgentResponse Schema v0.1（extra="forbid"）:
+  {response_version, type: Literal["explanation", "summary",
+   "context_view", "action_request"], context_ref,
+   content, related_refs[]}
+禁止: execute / apply / patch / approved / artifact_update /
+      runtime_command
+Action Request 处理:
+  用户"重新生成最终视频" → Agent 输出理解 + 当前原因（timeline v2
+  与 render v1 不一致）+ "可以创建重新生成请求。是否打开
+  Regeneration Approval？" → 按钮 [Open Regeneration Approval] →
+  进入 M7-04（不是 Agent → approve，而是 Agent → open existing
+  governance UI）
+```
+
+**C-067 M8-03 Memory Boundary（用户裁决 2026-08-05）**
+
+```
+M8-03 不保存: 用户喜欢怎样的视频 / 上次说了什么 / Agent 自己的
+  判断（除非未来单独设计 User Preference 系统）
+v0.1 Conversation Session: memory only → temporary context，
+  关闭即丢（F6/F7）
+```
+
+**M8-03 实现边界（用户裁决 2026-08-05）**
+
+```
+实现建议: src/modules/agent_review/{models/agent_message.py +
+      agent_response.py; engine/intent_parser.py +
+      review_orchestrator.py; providers/explanation_provider.py +
+      context_provider.py; api/conversation_api.py}
+v0.1 是否接 LLM: 可以第一次引入，但位置 LLM → 语言理解层 →
+      结构化 AgentRequest → Governance Router（不是 LLM →
+      Runtime）；推荐架构 LLM → Intent Parser → AgentRequest →
+      {Explain → M8-02 / Action Request → M7/M5 UI}；v0.1
+      实现确定性 parser（接口可替换 LLM——对齐项目先确定性后
+      LLM 模式）
+GUI: Production Assistant Panel（非 ChatGPT 界面）——User 提问 →
+      Assistant 回答（Final Artifact stale + Evidence: timeline
+      v2 / render v1）+ [View Impact] [View Plan]；动作场景 →
+      "检测到你希望重新生成 Final Output。原因：…。下一步：创建
+      Regeneration Approval 请求？[Open Approval]"
+验收（实现期）:
+  F1 Conversation 不修改 Artifact（hash unchanged）
+  F2 Response 全部引用 Context（related_refs 指向已存在事实）
+  F3 Chat history 不成为 Truth（API 无状态——同一消息独立响应）
+  F4 LLM/Agent 输出不能携带 execute/apply（schema 拒绝）
+  F5 Action 必须进入已有 Governance（action_request 不执行，
+     只给 governance 入口——Open Approval 走 M7-04）
+  F6 关闭 session 不影响生产状态（无会话持久化文件）
+  F7 Agent 无隐藏 Memory（无 agent_state/conversation_memory）
+类型: 边界冻结（M8） | 涉及: 模块管线（agent_review）/ UI
+      （Production Assistant Panel）| 状态: ✅ 已冻结（用户裁决
       2026-08-05；契约冻结，实现未开始）
 ```
 
