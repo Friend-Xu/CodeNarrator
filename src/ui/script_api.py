@@ -59,12 +59,20 @@ def _projection() -> dict:
             } for n in ch.get("nodes", [])],
         } for ch in ir.get("chapters", [])]
 
+    # C-079（Phase 1-B）：Scenes 已确认数——只读派生（数 scene_* 资产 +
+    # scene_plan steps 总数），不写版本、不触 Runtime
+    plan = _read(ws / "scenes" / "scene_plan.json")
+    total = sum(len(ch.get("steps", [])) for ch in (plan or {}).get("chapters", []))
+    confirmed = len([a for a in ArtifactStore(str(ws)).all_artifacts()
+                     if a.startswith("scene_")]) if total else 0
+
     return {
         "exists": True,
         "workspace_dir": str(ws),
         "preset": _read(ws / "config" / "preset.json"),
         "generation_context": _read(ws / "runtime" / "generation_context.json"),
         "checkpoint": _read(ws / "runtime" / "checkpoint.json"),
+        "scenes": {"confirmed": confirmed, "total": total},
         "consistency": (ir or {}).get("metadata", {}).get("consistency", []),
         "review": review,
         "script": _read(ws / "planning" / "script.json"),

@@ -359,3 +359,55 @@ def test_media_serves_final_output(client, tmp_path):
     assert r.status_code == 200 and len(r.content) > 0
     r2 = client.get("/api/media/../planning/script.json")
     assert r2.status_code == 404
+
+
+# ── C-079 Phase 1-B：Progress Summary 投影字段（只读派生）────────
+
+def test_progress_scenes_confirmed_projection(client, tmp_path):
+    """scenes 只读字段：total=scene_plan steps 数；accept 后 confirmed 跟随。"""
+    client.post("/api/script/workspace",
+                files={"file": ("perm.md", "# 权限模式\n\n六种模式。", "text/markdown")},
+                data={"preset": "technical_explainer"})
+    p0 = client.get("/api/script/workspace").json()
+    assert p0["scenes"]["confirmed"] == 0
+    total = p0["scenes"]["total"]
+    assert total > 0
+    handoff = client.post("/api/script/scenes/propose").json()["scene_handoff"]
+    assert len(handoff["created"]) == total
+    for step_id in handoff["created"]:
+        assert client.post(f"/api/script/scenes/cr_scene_{step_id}/accept").status_code == 200
+    p1 = client.get("/api/script/workspace").json()
+    assert p1["scenes"] == {"confirmed": total, "total": total}
+
+
+def test_progress_projection_readonly(client, tmp_path):
+    """A1：Progress 投影只读——调用 /api/script/workspace 前后 artifact 版本全等。"""
+    _build_production_chain(client, tmp_path)
+    from src.core.artifacts import ArtifactStore
+    store = ArtifactStore(str(tmp_path / "script_ws"))
+    before = {a: store.current_version(a) for a in store.all_artifacts()}
+    client.get("/api/script/workspace")
+    client.get("/api/script/workspace")
+    after = {a: store.current_version(a) for a in store.all_artifacts()}
+    assert after == before
+
+
+def test_progress_production_version_after_timeline_change(client, tmp_path):
+    """A3：timeline v1 → v2 后投影版本跟随（render 未重跑时版本语义）。"""
+    from src.utils.file_io import read_json
+    ws, _ = _build_production_chain(client, tmp_path)
+    script = read_json(str(ws / "planning" / "script.json"))
+    script["sections"][0]["narration"][0]["text"] = "六种模式控制访问范围非常明确。"
+    (ws / "planning" / "script.json").write_text(
+        json.dumps(script, ensure_ascii=False), encoding="utf-8")
+    for ch in ("ch_01", "ch_02"):
+        (ws / "audio" / "artifacts" / f"chapter_{ch}.mp3").unlink(missing_ok=True)
+    from src.models.creative_preset import CreativePreset
+    from src.modules.audio_runtime import MockProvider, run_audio
+    from src.modules.timeline_assembly import assemble_timeline
+    preset = CreativePreset.model_validate(read_json(str(ws / "config" / "preset.json")))
+    run_audio(str(ws), provider=MockProvider(), preset=preset)
+    assemble_timeline(str(ws))
+    p = client.get("/api/script/workspace").json()["production"]
+    assert p["timeline"]["version"] == 2
+    assert p["render"]["version"] == 1 and p["render"]["stale"] is True

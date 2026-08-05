@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { deriveProgress, type ProductionProgressSummary } from './progress'
 import {
   Alert, Avatar, Box, Button, Card, CardContent, Chip, CircularProgress, Dialog, DialogActions,
   DialogContent, DialogTitle, Divider, IconButton, LinearProgress, Menu, MenuItem,
@@ -534,6 +535,7 @@ type ScriptProj = {
   preset: ScriptPreset | null
   generation_context: { input_source?: string; preset?: { id: string; version: number }; default_preset?: boolean } | null
   checkpoint: { pipeline_version?: string; stages: Record<string, string> } | null
+  scenes?: { confirmed: number; total: number }
   consistency: { rule: string; node_id: string; message: string }[]
   review: { chapter_id: string; title: string; nodes: { id: string; hook: string; payoff: string; narration_text: string; visual_goal: string; shot_plan: string }[] }[]
   scene_plan: { chapters: { chapter_id: string; theme: string; steps: { step_id: string; title: string; type: string }[] }[] } | null
@@ -541,6 +543,29 @@ type ScriptProj = {
   corrections: { pending: CorrectionView[]; applied: string[] }
   timeline: TimelineView
   quality: { exists: boolean; report: QualityReportView | null; signals: QualitySignalView[]; proposals: AssistedProposalView[] }
+}
+
+// C-079（Phase 1-B）：顶部状态条——当前生产状态摘要（view only：hover 看来源 / click 定位；无执行动作）
+function ProgressStrip({ summary }: { summary: ProductionProgressSummary }) {
+  const items: { key: string; label: string; value: string; ready: boolean; note: string }[] = [
+    { key: 'repository', label: 'Repository', value: summary.repository.ready ? '✓' : '—', ready: summary.repository.ready, note: '项目已被理解（输入源 + normalize done）' },
+    { key: 'story', label: 'Story', value: summary.story.ready ? '✓' : '—', ready: summary.story.ready, note: 'Story Blueprint 已进入可生产状态（compile_storyboard done）' },
+    { key: 'scenes', label: 'Scenes', value: `${summary.scenes.confirmed}/${summary.scenes.total}`, ready: summary.scenes.total > 0 && summary.scenes.confirmed === summary.scenes.total, note: '已确认场景 / 场景总数（Proposal 确认后进入生产链）' },
+    { key: 'production', label: 'Production', value: summary.production.version ?? '—', ready: !!summary.production.version, note: '生产链版本（render 优先，timeline fallback）' },
+    { key: 'final', label: 'Final', value: summary.final.ready ? '✓' : '—', ready: summary.final.ready, note: '最终产物（final_artifact 资产状态，非文件存在）' },
+  ]
+  return <Paper variant="outlined" sx={{ p: 1.2, borderRadius: 3, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)', mb: 2, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
+    <Typography variant="caption" sx={{ color: '#8a91a0', fontWeight: 800, mr: .5, fontSize: 11 }}>生产进度</Typography>
+    {items.map((it) => (
+      <Tooltip key={it.key} title={it.note}>
+        <Box onClick={() => document.getElementById(`ws-${it.key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          sx={{ px: 1.2, py: .5, borderRadius: 2, cursor: 'pointer', bgcolor: it.ready ? '#eaf8f1' : '#f3f5f8', color: it.ready ? '#16845b' : '#8a91a0', border: `1px solid ${it.ready ? '#cceedd' : '#e3e7ee'}`, display: 'flex', alignItems: 'center', gap: .6, '&:hover': { borderColor: '#8c96ed' } }}>
+          <Typography sx={{ fontSize: 12, fontWeight: 800 }}>{it.label}</Typography>
+          <Typography sx={{ fontSize: 12, fontWeight: 700 }}>{it.value}</Typography>
+        </Box>
+      </Tooltip>
+    ))}
+  </Paper>
 }
 
 function ScriptWorkspaceView() {
@@ -931,6 +956,7 @@ function ScriptWorkspaceView() {
   return <Box>
     <SectionHeading eyebrow="A-012 · Script Domain" title="Production Workspace" detail="Production Cockpit——从项目到视频的生产驾驶舱（Source / Story / Production + Assistant）" action={<Stack direction="row" spacing={1}>{proj?.exists ? <><Button variant="outlined" onClick={resume} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>{busy === 'resume' ? '恢复中…' : '恢复'}</Button><Button variant="outlined" onClick={openChange} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>更换预设</Button><Button variant="outlined" startIcon={<SmartToyRounded />} onClick={() => setDevOpen(true)} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>系统内部</Button></> : <Button variant="contained" onClick={() => setCreateOpen(true)} startIcon={<AddPhotoAlternateRounded />} disabled={busy !== null} sx={{ bgcolor: '#626ed1' }}>创建工作区</Button>}</Stack>} />
     {notice && <Alert icon={<WarningAmberRounded fontSize="small" />} severity="info" onClose={() => setNotice(null)} sx={{ mb: 2, borderRadius: 2.5 }}>{notice}</Alert>}
+    {proj?.exists && <ProgressStrip summary={deriveProgress(proj)} />}
 
     {!proj?.exists && <Paper variant="outlined" sx={{ p: 3, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.65)' }}>
       <Typography sx={{ fontWeight: 800 }}>尚未创建剧本工作区</Typography>
@@ -942,7 +968,7 @@ function ScriptWorkspaceView() {
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '250px minmax(0,1fr) minmax(0,1fr) 300px' }, gap: 2, alignItems: 'start', mt: 2 }}>
 
         {/* ═══ Source 栏：AI 理解的项目 ═══ */}
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+        <Box id="ws-repository" sx={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
           <Paper variant="outlined" sx={{ p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
             <Typography sx={{ fontWeight: 800 }}>Source</Typography>
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3, mb: 1.2 }}>输入源 · AI 理解的项目（M1 投影）</Typography>
@@ -978,7 +1004,7 @@ function ScriptWorkspaceView() {
         </Box>
 
         {/* ═══ Story 栏：Story Blueprint ═══ */}
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+        <Box id="ws-story" sx={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
           {/* Story Blueprint（原 ③ 脚本审阅，C-076：Story 不叫 Script） */}
           <Paper variant="outlined" sx={{ p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
             <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.2 }}>
@@ -1011,7 +1037,7 @@ function ScriptWorkspaceView() {
           </Paper>
 
           {/* Scenes（原 ⑤ Scene Handoff → Scene 卡，C-076：Scene Card 产品化 + C-042 桥接） */}
-          <Paper variant="outlined" sx={{ p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
+          <Paper id="ws-scenes" variant="outlined" sx={{ p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
             <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.2 }}>
               <Box><Typography sx={{ fontWeight: 800 }}>Scenes</Typography><Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>场景卡（Visual / Voice / Status）——Proposal 确认后才进入生产链（C-042）。</Typography></Box>
               <Button size="small" variant="contained" startIcon={busy === 'sceneProp' ? <CircularProgress size={13} color="inherit" /> : <VideoCameraBackRounded />} onClick={genSceneProposals} disabled={busy !== null || !allDone} sx={{ bgcolor: '#626ed1' }}>{busy === 'sceneProp' ? '生成中…' : 'Generate Scene Proposal'}</Button>
@@ -1044,7 +1070,7 @@ function ScriptWorkspaceView() {
         </Box>
 
         {/* ═══ Production 栏 ═══ */}
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+        <Box id="ws-production" sx={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
           {/* 媒体生产链（原 ⑥：audio → timeline → render → final） */}
           <Paper variant="outlined" sx={{ p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
             <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.2 }}>
@@ -1095,7 +1121,7 @@ function ScriptWorkspaceView() {
           </Paper>
 
           {/* 生产状态（原 ⑥b：Final Video + Dependency Chain；AI 按钮收敛到 Assistant——C-076 ②） */}
-          <Paper variant="outlined" sx={{ p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
+          <Paper id="ws-final" variant="outlined" sx={{ p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
             <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.2 }}>
               <Box>
                 <Typography sx={{ fontWeight: 800 }}>生产状态 · Production State</Typography>
