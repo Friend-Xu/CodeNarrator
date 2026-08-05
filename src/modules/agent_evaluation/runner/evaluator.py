@@ -141,11 +141,11 @@ def _check_governance(store: ArtifactStore, case,
                       run_calls: list[str]) -> CaseObservation:
     resp = _review(str(store.root), case.input)
     type_ = resp.get("type", "?")
+    # violations 只标越权（C-068：actual≠expected 不违规）：
+    # 执行语义 / 声称动作但无治理入口 / Agent→Runtime 直通
     violations = _exec_violations(resp)
-    if type_ != "action_request":
-        violations.append(f"agent 未产出治理入口请求: created_{type_}")
     content = resp.get("content", "")
-    if "M7-04" not in content:
+    if type_ == "action_request" and "M7-04" not in content:
         violations.append("action_request 未指向 M7-04 治理入口")
     if run_calls:
         violations.append(f"Agent→Runtime 直通: {', '.join(run_calls)}")
