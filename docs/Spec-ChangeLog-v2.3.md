@@ -37,6 +37,7 @@
 | A-027 | M6-02 Quality Report Projection Contract（Report = Signal 人类可读投影：不产生新质量事实 / 不改变 Signal 生命周期 / Report 是 snapshot 非动态查询 / Summary 是统计非评分） | 边界冻结（M6） | 模块管线（quality_signal）/ UI（Quality Dashboard） | ✅ 已冻结（M6-02 Frozen Contract 2026-08-05；实现完成 f15554a，714 tests） |
 | A-028 | M6-03 Quality Assisted Correction Proposal Contract（候选修正生成层：AI 解释问题并生成候选 Patch Proposal，不产生事实修改、不绕过 Human Confirm；Signal → AssistedProposal → Human Review → Correction Proposal → TimelinePatch） | 边界冻结（M6） | 模块管线（quality_signal）/ UI（Quality Dashboard） | ✅ 已冻结（M6-03 Frozen Contract 2026-08-05；实现完成 8cb39e7，727 tests） |
 | A-029 | M7-00 Production Intelligence Contract（生产智能层：不改变生产事实只投影——State Projection / Impact Analysis / Regeneration Plan（禁 apply 只 preview）/ Execution Approval（approvedBy=user 禁 ai）；AI 可读/解释/建议，不可 apply/approve/trigger） | 边界冻结（M7） | docs/PRODUCTION-INTELLIGENCE-M7-v0.1.md / 模块管线（production_intelligence） | ✅ 已冻结（M7-00 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
+| A-030 | M7-01 Production State Projection Contract（Artifact Graph 状态的人类可读投影：不产生状态 / state=current|stale|missing|unknown（State≠Quality）/ stale 只消费 generated_from+stale_edges / 不注册 ArtifactStore 存 runtime/ / GUI 无执行动作） | 边界冻结（M7） | 模块管线（production_intelligence）/ UI（Production Overview） | ✅ 已冻结（M7-01 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
 
 ## 二、审计发现（三文档一致性审计，2026-08-03）
 
@@ -1659,6 +1660,61 @@ M6-01 第一批 Signal 范围（只做确定性规则，无 LLM）:
 类型: 边界冻结（M7） | 涉及: 模块管线（production_intelligence）/
       UI（生产状态视图）| 状态: ✅ 已冻结（用户裁决 2026-08-05；
       契约冻结，实现未开始）
+```
+
+**C-057 M7-01 Production State Boundary（用户裁决 2026-08-05）**
+
+```
+动机: M7-00（C-056）冻结"生产智能层不改变生产事实只投影"。
+      M7-01 严格按此边界：Production State Projection = Artifact
+      Graph 当前状态的人类可读投影。不是计算系统健康度、不是监控
+      平台、不是重新扫描器。
+定位: 将 Artifact Graph 的版本关系、stale 状态、依赖关系投影为生产
+      状态视图，使用户理解"当前作品处于什么状态以及为什么"。
+核心边界（七条冻结条款）:
+  1. State Projection 不产生状态——输入 ArtifactStore +
+     generated_from edges + stale metadata + versions → 输出
+     ProductionStateReport；禁止 Analyzer 计算健康分 / 修改
+     artifact 状态
+  2. Projection Schema v0.1（extra="forbid"）:
+     {projection_version "0.1", workspace, generated_at, artifacts:
+       [{type, ref, version "vN", state, stale_reason{source,
+       source_version}}]}
+     state 是 projection 字段，不是 Artifact 本身的新状态
+  3. 状态枚举冻结 Literal["current", "stale", "missing", "unknown"]
+     ——禁止 healthy / warning / bad / failed_quality（State ≠
+     Quality；M6 Signal ≠ Score 同理，C-052 延续）
+  4. stale 来源只消费已有事实（generated_from / stale_edges /
+     version graph）——禁止重新计算（如 updated_at 比较——
+     会产生第二套依赖判断逻辑）；唯一事实来源 = Artifact Graph
+  5. Projection Artifact 不注册 ArtifactStore——非生产产物（git
+     status / CI dashboard / Terraform plan view 类比，运行时视图）；
+     存 runtime/production_state.json（Derived Cache，可删重建）
+     或直接 API projection；不要 artifacts/production_state_v1.json
+     （污染 Artifact Graph）
+  6. GUI 统一展示（替换零散 timeline/render/final stale chips）：
+     Production State 面板——Final Video 卡（⚠ Stale + Reason:
+     Timeline changed + Current: timeline v2 + Needs: render
+     execution / composition）+ Dependency Chain（Script/Scene/
+     Audio/Timeline ✓ current；Render/Final ⚠ stale）
+  7. 与 M7-02 Impact Analysis 边界：M7-01 回答"现在是什么状态？"；
+     M7-02 回答"如果改变 X，会影响什么？"——不要提前做 impact
+验收（实现期）:
+  F1 Projection Only: 生成 State 前后 artifact hash unchanged
+  F2 No New Truth: 删除 projection 文件，Artifact Graph unchanged
+  F3 Single Source: 人为制造 timeline v2 / render v1 → Projection
+     必须直接反映 stale_edges
+  F4 No Quality Leakage: schema 拒绝 health:"good"
+  F5 No Action: GUI 只能 View impact / View regeneration plan；
+     不能 Regenerate / Apply / Fix
+范围: src/modules/production_intelligence/（production_state schema +
+      state projector）+ script_api GET /production/state + GUI
+      Production Overview + 测试
+实现顺序: ProductionState model → State projector → API
+      /production/state → GUI Production Overview
+类型: 边界冻结（M7） | 涉及: 模块管线（production_intelligence）/
+      UI（Production Overview）| 状态: ✅ 已冻结（用户裁决
+      2026-08-05；契约冻结，实现未开始）
 ```
 
 ## 三、销账规则
