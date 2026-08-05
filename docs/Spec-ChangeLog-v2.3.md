@@ -39,7 +39,8 @@
 | A-029 | M7-00 Production Intelligence Contract（生产智能层：不改变生产事实只投影——State Projection / Impact Analysis / Regeneration Plan（禁 apply 只 preview）/ Execution Approval（approvedBy=user 禁 ai）；AI 可读/解释/建议，不可 apply/approve/trigger） | 边界冻结（M7） | docs/PRODUCTION-INTELLIGENCE-M7-v0.1.md / 模块管线（production_intelligence） | ✅ 已冻结（M7-00 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
 | A-030 | M7-01 Production State Projection Contract（Artifact Graph 状态的人类可读投影：不产生状态 / state=current|stale|missing|unknown（State≠Quality）/ stale 只消费 generated_from+stale_edges / 不注册 ArtifactStore 存 runtime/ / GUI 无执行动作） | 边界冻结（M7） | 模块管线（production_intelligence）/ UI（Production Overview） | ✅ 已冻结（M7-01 Frozen Contract 2026-08-05；实现完成 8dbf236，735 tests） |
 | A-031 | M7-02 Production Impact Analysis Contract（根据 Artifact Graph 版本变化生成受影响范围解释性投影：不拥有依赖事实 / impact=direct|transitive（禁 severity）/ 不产生 Regeneration Plan / 快照存 runtime/impact_reports/ / GUI 只 View Impact+Export） | 边界冻结（M7） | 模块管线（production_intelligence）/ UI（Production Overview） | ✅ 已冻结（M7-02 Frozen Contract 2026-08-05；实现完成 5c1dd74，744 tests） |
-| A-032 | M7-03 Production Regeneration Planning Contract（生产恢复建议图：根据 Impact Report + Artifact Graph 生成可审查的重新生产步骤计划——不执行/不批准/不修改；Step 来自 Capability Registry 引用既有 run_*；状态 Literal[generated,reviewed,dismissed] 无 approved） | 边界冻结（M7） | 模块管线（production_intelligence）/ UI（Production Overview） | ✅ 已冻结（M7-03 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
+| A-032 | M7-03 Production Regeneration Planning Contract（生产恢复建议图：根据 Impact Report + Artifact Graph 生成可审查的重新生产步骤计划——不执行/不批准/不修改；Step 来自 Capability Registry 引用既有 run_*；状态 Literal[generated,reviewed,dismissed] 无 approved） | 边界冻结（M7） | 模块管线（production_intelligence）/ UI（Production Overview） | ✅ 已冻结（M7-03 Frozen Contract 2026-08-05；实现完成 06c9d96，757 tests） |
+| A-033 | M7-04 Execution Approval Contract（Production Intelligence 最后一步：将 RegenerationPlan 转换为经过人工授权的 Execution Request，不创造新执行系统；Approval 是治理事件非 Plan 状态；approved_by Literal[user] 禁 ai；Plan stale 校验；ExecutionApproved 事件与 Runtime 事件分离） | 边界冻结（M7） | 模块管线（production_intelligence）/ UI（Production Overview） | ✅ 已冻结（M7-04 Frozen Contract 2026-08-05；契约冻结，实现未开始） |
 
 ## 二、审计发现（三文档一致性审计，2026-08-03）
 
@@ -1824,6 +1825,60 @@ Snapshot: 与 M7-02 一致——runtime/regeneration_plans/plan_<seq>.json，
 范围: src/modules/production_intelligence/（regeneration_plan schema +
       planner with capability registry）+ script_api plan 端点 +
       GUI Plan 对话框 + 测试
+类型: 边界冻结（M7） | 涉及: 模块管线（production_intelligence）/
+      UI（Production Overview）| 状态: ✅ 已冻结（用户裁决
+      2026-08-05；契约冻结，实现未开始）
+```
+
+**C-060 M7-04 Execution Approval Boundary（用户裁决 2026-08-05）**
+
+```
+动机: M7-03（C-059）产生"恢复方案"不是"执行任务"——不碰 runtime
+      scheduler / executor / artifact mutation / Proposal apply /
+      decision log。M7-04 是 Production Intelligence 最后一步：
+      将 RegenerationPlan 转换为经过人工授权的 Execution Request，
+      不创造新的执行系统。整个 M7 最容易越界的位置——冻结
+      "Approval ≠ Execution"比代码本身更重要。
+定位: 将 AI/系统生成的执行建议交给人确认，并调用已有 Runtime。
+核心边界（五条冻结条款）:
+  1. Approval 不是 Plan 状态——禁止 RegenerationPlan.status =
+     approved（Plan 是观察层产物，Approval 是治理事件，生命周期
+     不同）；模式对齐 QualitySignal → QualityReport →
+     CorrectionProposal——不污染 Plan
+  2. Approval Schema（extra="forbid"）:
+     ExecutionApproval {approval_id（文件名承载）, plan_ref{
+       plan_id, plan_version}, approved_actions[{artifact_type,
+       action, target_version}], approved_by, created_at,
+       status: Literal[pending, approved, rejected, expired]}
+     禁止 approved_by="ai"（结构性 Literal["user"]，F3）
+  3. Approval 只授权，不执行——禁止 approval.execute() / run() /
+     apply()；正确：Approval Event → Existing Runtime（approved
+     render_execution → run_render_execution()）
+  4. Plan stale 校验——plan 基于 timeline v2 → timeline v3 →
+     approve → reject stale approval（不能执行旧计划——Plan 基于
+     旧 Artifact Graph）
+  5. Execution Event——审批成功产生 ExecutionApproved，不是
+     RenderStarted；Runtime 自己产生 RenderStarted / RenderCompleted
+     （保持事件职责：Approval ≠ Execution）
+GUI: Regeneration Plan 对话框 → [Approve Execution] / [Reject]；
+      Approve 后 "Approval Created" → Runtime 自己运行；
+      禁止 Run Now / Fix / Apply Repair / AI 自动执行
+验收（实现期）:
+  F1 Approval 不修改 Artifact: 创建 approval 前后 timeline/render/
+     final hash unchanged（approval 文件在 runtime/approvals/，
+     非 ArtifactStore）
+  F2 stale rejection: plan 基于 timeline v2 → timeline v3 →
+     approve → reject
+  F3 user only: schema approvedBy:"ai" 必须失败
+  F4 runtime reuse: Approval 后调用 run_render_execution /
+     run_final_composition（不是 new execution engine）
+  F5 separation: 事件顺序 ExecutionApproved → RenderStarted →
+     RenderCompleted（错误：ExecutionApproved → RenderCompleted）
+范围: src/modules/production_intelligence/（execution_approval schema +
+      approval 服务：create/approve/reject + stale 校验 + 触发
+      既有 run_*）+ events（ExecutionApproved / RenderStarted /
+      RenderCompleted）+ script_api approval 端点 + GUI +
+      测试
 类型: 边界冻结（M7） | 涉及: 模块管线（production_intelligence）/
       UI（Production Overview）| 状态: ✅ 已冻结（用户裁决
       2026-08-05；契约冻结，实现未开始）
