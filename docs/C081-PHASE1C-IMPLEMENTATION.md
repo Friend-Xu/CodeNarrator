@@ -110,6 +110,7 @@ Status:            Confirmed · Inherited from Preset     ← scene 资产存在
 | **A4 No Legacy** | 无 `/api/state` / `/api/tools/*` / `/api/material/*` 调用 | 浏览器 Network 检查 + grep |
 | **A5 No Runtime Change** | 全链测试通过；投影只读（artifact 版本不变） | pytest 全量 + 现有 A1 模式测试 |
 | **A6 Build/Test** | `npm run build` / pytest / fixture | 全量 |
+| **A7 Product Language Boundary**（2026-08-05 审查补入） | Scene Card / Subtitle / Audio 卡不出现 Runtime 动作入口文案：Generate / Select Model / Apply / Execute / Regenerate | UI 文案检查（grep + 浏览器）——即使代码边界正确，UI 文案错误会让用户以为 Scene Card 是控制台 |
 
 ## 七、Migration Boundary（冻结）
 
