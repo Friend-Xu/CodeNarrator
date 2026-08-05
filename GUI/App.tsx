@@ -469,6 +469,15 @@ type AgentContextView = {
   capabilities: { related: string[] }
   decision_log_ref: { latest: string }
 }
+// M8-02（C-064）：Explanation——生产事实解释（只解释不行动）
+type ExplanationView = {
+  explanation_version: string
+  source_context: Record<string, unknown>
+  subject: { artifact: string; version: string }
+  cause: string[]
+  evidence: { source: string; ref: string; detail: string }[]
+  narrative: string
+}
 type ScriptProj = {
   exists: boolean; workspace_dir: string
   preset: ScriptPreset | null
@@ -511,6 +520,8 @@ function ScriptWorkspaceView() {
   const [planReport, setPlanReport] = useState<RegenerationPlanView | null>(null)
   // M8-01（C-062）：AgentContext Inspector——未来 Agent 的"眼睛"（只读引用）
   const [agentCtx, setAgentCtx] = useState<AgentContextView | null>(null)
+  // M8-02（C-064）：Explanation 对话框（生产事实解释，无 action/recommendation）
+  const [explanation, setExplanation] = useState<ExplanationView | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const load = useCallback(async () => {
     try { const r = await fetch(`${BACKEND}/api/script/workspace`); if (r.ok) setProj(await r.json()) } catch { /* 后端不可达 */ }
@@ -742,6 +753,20 @@ function ScriptWorkspaceView() {
       try { const r = await fetch(`${BACKEND}/api/agent/context`); if (r.ok) { const j = await r.json(); if (j?.context_version) setAgentCtx(j) } } catch { /* 后端不可达 */ }
     })()
   } }, [proj?.exists])
+  // M8-02（C-064）：生产事实解释（确定性模板，无 LLM；只解释不行动）
+  const runExplanation = async (subject: string) => {
+    setBusy('explain')
+    try {
+      const r = await fetch(`${BACKEND}/api/agent/explain`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ subject }),
+      })
+      const j = await r.json()
+      if (j.explanation_version) setExplanation(j)
+      else setNotice(j.error ?? '解释失败')
+    } catch { setNotice('后端不可达：解释失败') }
+    setBusy(null)
+  }
   // M7-04（C-060）：人工授权门——approval 创建 + 批准/拒绝（F3 user only）
   const decidePlan = async (planId: string, approve: boolean) => {
     setBusy(approve ? 'approve' : 'reject')
@@ -982,8 +1007,9 @@ function ScriptWorkspaceView() {
                   </Paper>
                 })}
               </Stack>
-              <Stack direction="row" spacing={1} sx={{ mt: 1.4 }}>
-                {/* C-057 F5 / C-058 ⑥ / C-059 ①：只能查看（Impact/Plan 已实现；Execution Approval 待 M7-04）；无 Regenerate/Apply/Fix/Run Now/Execute */}
+              <Stack direction="row" spacing={1} sx={{ mt: 1.4 }} flexWrap="wrap" useFlexGap>
+                {/* C-057 F5 / C-058 ⑥ / C-059 ① / C-064：只能查看/解释（无 Regenerate/Apply/Fix/Run Now/Execute） */}
+                <Button size="small" variant="outlined" startIcon={busy === 'explain' ? <CircularProgress size={12} color="inherit" /> : <PsychologyRounded />} onClick={() => runExplanation('final_artifact')} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1', fontSize: 12 }}>{busy === 'explain' ? '解释中…' : 'Explain'}</Button>
                 <Button size="small" variant="outlined" startIcon={busy === 'impact' ? <CircularProgress size={12} color="inherit" /> : <AutoAwesomeRounded />} onClick={runImpact} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1', fontSize: 12 }}>{busy === 'impact' ? '分析中…' : 'View Impact'}</Button>
                 <Button size="small" variant="outlined" startIcon={busy === 'plan' ? <CircularProgress size={12} color="inherit" /> : <LayersRounded />} onClick={runPlan} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1', fontSize: 12 }}>{busy === 'plan' ? '规划中…' : 'View Regeneration Plan'}</Button>
               </Stack>
@@ -1303,6 +1329,53 @@ function ScriptWorkspaceView() {
         {/* C-060 ③⑦：Approval 只授权不执行（无 Run Now/Execute/Fix/Apply Repair）；批准后走既有 run_* 链 */}
         <Button variant="outlined" startIcon={busy === 'reject' ? <CircularProgress size={13} color="inherit" /> : <CloseRounded />} onClick={() => decidePlan(planReport?.plan_id ?? '', false)} disabled={busy !== null} sx={{ borderColor: '#f2d8d8', color: '#c05656' }}>Reject</Button>
         <Button variant="contained" startIcon={busy === 'approve' ? <CircularProgress size={13} color="inherit" /> : <CheckRounded />} onClick={() => decidePlan(planReport?.plan_id ?? '', true)} disabled={busy !== null} sx={{ bgcolor: '#626ed1' }}>{busy === 'approve' ? '批准中…' : 'Approve Execution'}</Button>
+      </DialogActions>
+    </Dialog>
+
+    {/* M8-02（C-064）：Explanation Panel——生产事实解释（Why，非行动；无 Fix/Execute/Apply） */}
+    <Dialog open={explanation !== null} onClose={() => setExplanation(null)} fullWidth maxWidth="sm">
+      <DialogTitle>Production Explanation<Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 12, color: '#8a91a0' }}>生产事实解释 · 只解释"为什么"（Explanation ≠ Action / Recommendation）</Box></DialogTitle>
+      <DialogContent>
+        {explanation && <Stack spacing={1.4}>
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+            <Chip size="small" label={`Subject: ${explanation.subject.artifact} ${explanation.subject.version}`} sx={{ bgcolor: '#eef0ff', color: '#5264c8', fontWeight: 700, fontSize: 10.5 }} />
+            <Typography variant="caption" color="text.secondary">explanation v{explanation.explanation_version} · 确定性模板（无 LLM）</Typography>
+          </Stack>
+          <Paper variant="outlined" sx={{ p: 1.6, borderRadius: 2.5, borderColor: '#f7dfac', bgcolor: '#fffaf0' }}>
+            <Typography variant="body2" sx={{ fontSize: 13, color: '#5c5240', lineHeight: 1.7 }}>{explanation.narrative}</Typography>
+          </Paper>
+          <Box>
+            <Typography sx={{ fontWeight: 800, fontSize: 12.5, mb: .6 }}>Why?（cause）</Typography>
+            <Stack spacing={.5}>
+              {explanation.cause.map((c, i) => (
+                <Paper key={i} variant="outlined" sx={{ px: 1.4, py: .8, borderRadius: 2, borderColor: '#e9ebf2', bgcolor: '#fafbfe', display: 'flex', alignItems: 'center', gap: 1.2 }}>
+                  <WarningAmberRounded sx={{ fontSize: 14, color: '#b56b11' }} />
+                  <Typography sx={{ fontSize: 12.5, color: '#3f4659' }}>{c}</Typography>
+                </Paper>
+              ))}
+            </Stack>
+          </Box>
+          <Box>
+            <Typography sx={{ fontWeight: 800, fontSize: 12.5, mb: .6 }}>Evidence（句子级追溯，F2）</Typography>
+            <Stack spacing={.5}>
+              {explanation.evidence.map((ev, i) => (
+                <Paper key={i} variant="outlined" sx={{ px: 1.4, py: .8, borderRadius: 2, borderColor: '#e9ebf2', bgcolor: '#fafbfe' }}>
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                    <Chip size="small" label={ev.source} sx={{ bgcolor: '#f3f5f8', color: '#6b7280', fontWeight: 700, fontSize: 10 }} />
+                    <Typography variant="caption" sx={{ fontSize: 11.5, fontWeight: 700, color: '#5264c8' }}>{ev.ref}</Typography>
+                  </Stack>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>{ev.detail}</Typography>
+                </Paper>
+              ))}
+            </Stack>
+          </Box>
+        </Stack>}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={() => setExplanation(null)}>关闭</Button>
+        {/* C-064 ②③：只有查看类动作（View Evidence = 本面板；View Impact/Plan 跳转）；无 Fix/Execute/Apply */}
+        <Button variant="outlined" onClick={() => { setExplanation(null); runImpact() }} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>View Impact</Button>
+        <Button variant="outlined" onClick={() => { setExplanation(null); runPlan() }} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>View Plan</Button>
       </DialogActions>
     </Dialog>
 
