@@ -130,6 +130,10 @@ def _spawn(name: str, cmd: list[str], env_extra: dict, cwd: Path = ROOT) -> subp
         cmd, cwd=cwd, env=env,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         text=True, encoding="utf-8", errors="replace",
+        # 服务进程无窗口需求（日志走管道）。不设此标志时，若 launcher 从
+        # 无控制台环境启动（git bash / IDE 终端），Windows 会给每个子进程
+        # 分配新控制台窗口——表现为"再次弹出另一个终端"。
+        creationflags=subprocess.CREATE_NO_WINDOW,
     )
     bootstrap.write_pid(name, proc.pid)
     _assign_pid(_JOB, proc.pid)

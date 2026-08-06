@@ -81,7 +81,8 @@ def pid_checks() -> None:
             ours = cmd and (bootstrap.is_backend_commandline(cmd) or bootstrap.is_frontend_commandline(cmd))
             check(f"PID 文件 {name}", True if ours else False,
                   f"PID {pid} 存活，已识别为 CodeNarrator" if ours
-                  else f"PID {pid} 存活但不是本应用 —— .runtime/{name}.pid 陈旧，启动前会清理")
+                  else f"PID {pid} 被其他进程复用（陈旧记录，启动时自动覆盖）",
+                  warn=True)  # 陈旧 PID 无害：launcher 启动时 write_pid 覆盖
         else:
             check(f"PID 文件 {name}", True, f"PID {pid} 已退出（陈旧，启动时清理）", warn=True)
 
