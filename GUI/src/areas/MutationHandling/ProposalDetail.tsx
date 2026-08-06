@@ -20,7 +20,7 @@ export function ProposalDetail({ item, detail, onDecide }: {
 
   if (!item) {
     return <Paper variant="outlined" sx={{ p: 3, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)', height: '100%', display: 'grid', placeItems: 'center' }}>
-      <Stack direction="row" spacing={1} alignItems="center"><InfoRounded sx={{ color: '#9aa1b1' }} /><Typography variant="body2" color="text.secondary">选择左侧提案查看详情——批准前理解影响（Human understands impact → Approve）。</Typography></Stack>
+      <Stack direction="row" spacing={1} alignItems="center"><InfoRounded sx={{ color: '#9aa1b1' }} /><Typography variant="body2" color="text.secondary">选择左侧提案查看详情——批准前理解影响（人工理解影响后批准）。</Typography></Stack>
     </Paper>
   }
 
@@ -30,12 +30,12 @@ export function ProposalDetail({ item, detail, onDecide }: {
 
   return <Paper variant="outlined" sx={{ borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)', overflow: 'hidden' }}>
     <Box sx={{ px: 2.2, py: 1.6, borderBottom: '1px solid #eef0f5' }}>
-      <Typography sx={{ fontWeight: 800, fontSize: 14 }}>{isCorrection ? '时间修正提案' : 'Mutation Proposal'}</Typography>
+      <Typography sx={{ fontWeight: 800, fontSize: 14 }}>{isCorrection ? '时间修正提案' : '修改提案'}</Typography>
       <Typography variant="body2" sx={{ mt: .4, fontWeight: 600 }}>{item.summary}</Typography>
       <Typography variant="caption" color="text.secondary">{item.id} · 操作：{detail ? opLabel(detail.operation) : '—'}</Typography>
     </Box>
     <Box sx={{ px: 2.2, py: 1.8 }}>
-      <Typography sx={{ fontWeight: 800, fontSize: 12.5, mb: .6 }}>Before / After</Typography>
+      <Typography sx={{ fontWeight: 800, fontSize: 12.5, mb: .6 }}>修改前 / 修改后</Typography>
       <Stack spacing={.8}>
         {Object.entries(candidate).map(([k, v]) => {
           const text = String(v ?? '')
@@ -48,7 +48,7 @@ export function ProposalDetail({ item, detail, onDecide }: {
         })}
         {Object.keys(candidate).length === 0 && <Typography variant="body2" color="text.secondary">加载中…</Typography>}
       </Stack>
-      <Typography sx={{ fontWeight: 800, fontSize: 12.5, mb: .6, mt: 1.6 }}>Impact</Typography>
+      <Typography sx={{ fontWeight: 800, fontSize: 12.5, mb: .6, mt: 1.6 }}>影响范围</Typography>
       {impact && <Stack spacing={.5}>
         {impact.artifacts_stale.length > 0 && <Typography variant="caption" color="text.secondary">失效：{impact.artifacts_stale.join('、')}（Timeline vN+1）</Typography>}
         {impact.voice_regeneration && <Typography variant="caption" color="text.secondary">配音需重生成</Typography>}
@@ -57,8 +57,8 @@ export function ProposalDetail({ item, detail, onDecide }: {
       {!impact && !isCorrection && <Typography variant="caption" color="text.secondary">影响范围加载中…</Typography>}
     </Box>
     <Box sx={{ px: 2.2, py: 1.4, borderTop: '1px solid #eef0f5', display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
-      <Button size="small" variant="outlined" color="error" startIcon={busy === 'modReject' ? <CircularProgress size={13} /> : <CloseRounded />} onClick={() => onDecide(item, false)} disabled={busy !== null} sx={{ borderColor: '#f2d8d8' }}>Reject</Button>
-      <Button size="small" variant="contained" startIcon={busy === 'modApprove' ? <CircularProgress size={13} color="inherit" /> : <CheckRounded />} onClick={() => onDecide(item, true)} disabled={busy !== null} sx={{ bgcolor: '#16845b' }}>{busy === 'modApprove' ? '应用中…' : isCorrection ? 'Confirm' : 'Approve'}</Button>
+      <Button size="small" variant="outlined" color="error" startIcon={busy === 'modReject' ? <CircularProgress size={13} /> : <CloseRounded />} onClick={() => onDecide(item, false)} disabled={busy !== null} sx={{ borderColor: '#f2d8d8' }}>拒绝</Button>
+      <Button size="small" variant="contained" startIcon={busy === 'modApprove' ? <CircularProgress size={13} color="inherit" /> : <CheckRounded />} onClick={() => onDecide(item, true)} disabled={busy !== null} sx={{ bgcolor: '#16845b' }}>{busy === 'modApprove' ? '应用中…' : isCorrection ? '确认' : '批准'}</Button>
     </Box>
   </Paper>
 }

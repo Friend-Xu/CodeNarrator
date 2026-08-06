@@ -53,7 +53,7 @@ export function SceneDetailPanel({ step, pending, audio, acceptProposal }: {
           <Typography sx={{ fontWeight: 800, fontSize: 14 }}>{step.step_id} · {step.title}</Typography>
           <Typography variant="caption" color="text.secondary">场景 · {sceneTypeLabels[step.type] ?? step.type}</Typography>
         </Box>
-        {pending && <Button size="small" variant="contained" startIcon={busy === 'sceneAcc' ? <CircularProgress size={12} color="inherit" /> : <CheckRounded />} onClick={() => acceptProposal(pending.proposal_id, step.step_id)} disabled={busy !== null} sx={{ bgcolor: '#16845b', flexShrink: 0 }}>{busy === 'sceneAcc' ? '确认中…' : 'Accept'}</Button>}
+        {pending && <Button size="small" variant="contained" startIcon={busy === 'sceneAcc' ? <CircularProgress size={12} color="inherit" /> : <CheckRounded />} onClick={() => acceptProposal(pending.proposal_id, step.step_id)} disabled={busy !== null} sx={{ bgcolor: '#16845b', flexShrink: 0 }}>{busy === 'sceneAcc' ? '确认中…' : '确认'}</Button>}
       </Stack>
     </Box>
     <Box sx={{ px: 2.2, pt: 1.4, display: 'flex', gap: .8 }}>

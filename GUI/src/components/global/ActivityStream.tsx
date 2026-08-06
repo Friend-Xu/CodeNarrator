@@ -33,7 +33,7 @@ export function ActivityStream({ activities }: { activities: Event[] }) {
       ))}
       <Box sx={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: .6, px: 1, alignSelf: 'center' }}>
         <SmartToyRounded sx={{ color: '#777fdb', fontSize: 14 }} />
-        <Typography variant="caption" color="text.secondary">只记录系统事件，不承载对话或 Agent 思考。</Typography>
+        <Typography variant="caption" color="text.secondary">只记录系统事件，不承载对话或助手思考。</Typography>
       </Box>
     </Box>
   </Box>

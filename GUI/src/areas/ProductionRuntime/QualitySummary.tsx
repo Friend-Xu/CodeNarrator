@@ -16,7 +16,7 @@ export function QualitySummary({ rt }: { rt: ReturnType<typeof useProductionRunt
   return <Paper variant="outlined" sx={{ p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
     <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1} sx={{ mb: 1, flexWrap: 'wrap' }}>
       <Box>
-        <Typography sx={{ fontWeight: 800 }}>Quality</Typography>
+        <Typography sx={{ fontWeight: 800 }}>质量</Typography>
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>观察层只读——不修改任何内容；信号详情在「系统内部」。</Typography>
       </Box>
       <Stack direction="row" spacing={1} alignItems="center">

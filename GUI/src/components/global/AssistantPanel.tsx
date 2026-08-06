@@ -20,16 +20,16 @@ function ActionButtons({ resp, onNavigateMutation, onNavigateProduction, onOpenC
 }) {
   if (resp.type === 'action_request') {
     // C-066 F5：Action 只进治理 UI——导航到制作交付（Approval 在 Area 内人工完成）
-    return <Button size="small" variant="contained" onClick={onNavigateProduction} sx={{ bgcolor: '#626ed1', fontSize: 11.5 }}>Open Regeneration Approval</Button>
+    return <Button size="small" variant="contained" onClick={onNavigateProduction} sx={{ bgcolor: '#626ed1', fontSize: 11.5 }}>打开恢复批准</Button>
   }
   if (resp.type === 'modification_request') {
     // C-083：修改意图只进修改闭环——导航到修改管理（意图输入与批准都在那里完成）
-    return <Button size="small" variant="contained" onClick={onNavigateMutation} sx={{ bgcolor: '#626ed1', fontSize: 11.5 }}>Open Modification Proposal</Button>
+    return <Button size="small" variant="contained" onClick={onNavigateMutation} sx={{ bgcolor: '#626ed1', fontSize: 11.5 }}>打开修改提案</Button>
   }
   if (resp.type === 'explanation') {
     return <Stack direction="row" spacing={1}>
-      <Button size="small" variant="outlined" onClick={onOpenChanges} sx={{ borderColor: '#dfe2f2', color: '#626ed1', fontSize: 11.5 }}>View Impact</Button>
-      <Button size="small" variant="outlined" onClick={onOpenProceed} sx={{ borderColor: '#dfe2f2', color: '#626ed1', fontSize: 11.5 }}>View Plan</Button>
+      <Button size="small" variant="outlined" onClick={onOpenChanges} sx={{ borderColor: '#dfe2f2', color: '#626ed1', fontSize: 11.5 }}>查看影响</Button>
+      <Button size="small" variant="outlined" onClick={onOpenProceed} sx={{ borderColor: '#dfe2f2', color: '#626ed1', fontSize: 11.5 }}>查看方案</Button>
     </Stack>
   }
   return null
@@ -46,7 +46,7 @@ export function AssistantPanel() {
         <Stack direction="row" spacing={1} alignItems="center">
           <Box sx={{ width: 30, height: 30, borderRadius: 1.8, bgcolor: '#eef0ff', color: '#626ed1', display: 'grid', placeItems: 'center' }}><SmartToyRounded sx={{ fontSize: 17 }} /></Box>
           <Box sx={{ flex: 1, minWidth: 0 }}>
-            <Typography sx={{ fontSize: 14, fontWeight: 800 }}>Assistant</Typography>
+            <Typography sx={{ fontSize: 14, fontWeight: 800 }}>助手</Typography>
             <Typography variant="caption" color="text.secondary">唯一 AI 入口——只建议，由你确认后生效。</Typography>
           </Box>
           <Tooltip title="System Context · 查看依据">
@@ -56,20 +56,20 @@ export function AssistantPanel() {
 
         {/* 三动作（Why? / What changes? / Proceed?——C-076 冻结） */}
         <Stack direction="column" spacing={.7}>
-          <Button size="small" fullWidth variant="outlined" startIcon={busy === 'explain' ? <CircularProgress size={12} color="inherit" /> : <PsychologyRounded />} onClick={() => assistant.runExplanation()} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1', justifyContent: 'flex-start' }}>{busy === 'explain' ? '解释中…' : 'Why? · 查看原因'}</Button>
-          <Button size="small" fullWidth variant="outlined" startIcon={busy === 'impact' ? <CircularProgress size={12} color="inherit" /> : <AutoAwesomeRounded />} onClick={assistant.openChanges} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1', justifyContent: 'flex-start' }}>{busy === 'impact' ? '分析中…' : 'What changes? · 查看影响'}</Button>
-          <Button size="small" fullWidth variant="outlined" startIcon={busy === 'plan' ? <CircularProgress size={12} color="inherit" /> : <LayersRounded />} onClick={assistant.openProceed} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1', justifyContent: 'flex-start' }}>{busy === 'plan' ? '规划中…' : 'Proceed? · 进入审批'}</Button>
+          <Button size="small" fullWidth variant="outlined" startIcon={busy === 'explain' ? <CircularProgress size={12} color="inherit" /> : <PsychologyRounded />} onClick={() => assistant.runExplanation()} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1', justifyContent: 'flex-start' }}>{busy === 'explain' ? '解释中…' : '为什么？ · 查看原因'}</Button>
+          <Button size="small" fullWidth variant="outlined" startIcon={busy === 'impact' ? <CircularProgress size={12} color="inherit" /> : <AutoAwesomeRounded />} onClick={assistant.openChanges} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1', justifyContent: 'flex-start' }}>{busy === 'impact' ? '分析中…' : '改变了什么？ · 查看影响'}</Button>
+          <Button size="small" fullWidth variant="outlined" startIcon={busy === 'plan' ? <CircularProgress size={12} color="inherit" /> : <LayersRounded />} onClick={assistant.openProceed} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1', justifyContent: 'flex-start' }}>{busy === 'plan' ? '规划中…' : '继续？ · 进入审批'}</Button>
         </Stack>
 
         <Divider />
 
         {/* Chat——无状态（M8-03：关闭即丢）；action 按钮只导航 */}
         <Stack spacing={1} sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
-          {chat.length === 0 && <Typography variant="body2" color="text.secondary">询问生产状态（"当前什么状态？"）或解释（"为什么最终视频需要重新生成？"）——动作请求只进入对应 Area 的确认流程。</Typography>}
+          {chat.length === 0 && <Typography variant="body2" color="text.secondary">询问生产状态（"当前什么状态？"）或解释（"为什么最终视频需要重新生成？"）——动作请求只进入对应区域的确认流程。</Typography>}
           {chat.map((m, i) => (
             <Paper key={i} variant="outlined" sx={{ p: 1.4, borderRadius: 2.5, borderColor: m.role === 'user' ? '#dfe3ff' : '#e9ebf2', bgcolor: m.role === 'user' ? '#f4f5ff' : '#fbfcff', alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start', maxWidth: '92%' }}>
               <Stack direction="row" spacing={.8} alignItems="center" sx={{ mb: .4 }}>
-                <Chip size="small" label={m.role === 'user' ? 'User' : `Assistant${m.resp ? ` · ${m.resp.type}` : ''}`} sx={{ bgcolor: m.role === 'user' ? '#eef0ff' : '#f3f5f8', color: m.role === 'user' ? '#5264c8' : '#6b7280', fontWeight: 700, fontSize: 10 }} />
+                <Chip size="small" label={m.role === 'user' ? '用户' : `Assistant${m.resp ? ` · ${m.resp.type}` : ''}`} sx={{ bgcolor: m.role === 'user' ? '#eef0ff' : '#f3f5f8', color: m.role === 'user' ? '#5264c8' : '#6b7280', fontWeight: 700, fontSize: 10 }} />
               </Stack>
               <Typography variant="body2" sx={{ fontSize: 12.5, whiteSpace: 'pre-wrap', color: '#3f4659' }}>{m.content}</Typography>
               {m.resp?.related_refs && m.resp.related_refs.length > 0 && <Stack direction="row" spacing={.6} flexWrap="wrap" useFlexGap sx={{ mt: .8 }}>

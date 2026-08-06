@@ -24,7 +24,7 @@ export function MutationView() {
   const selectedItem = proposedChanges.find((i) => i.id === selectedId) ?? null
 
   return <Box>
-    <SectionHeading eyebrow="Mutation Handling · 04" title="修改管理" detail="哪里需要改变？——Mutation Flow 处理场（Proposal before mutation，无直接编辑）" action={
+    <SectionHeading eyebrow="修改管理 · 04" title="修改管理" detail="哪里需要改变？——修改流程处理场（先提案后变更，无直接编辑）" action={
       <Button size="small" variant="outlined" startIcon={<AddRounded />} onClick={() => setRequestOpen((v) => !v)} disabled={busy !== null} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>{requestOpen ? '收起' : '新建修改请求'}</Button>
     } />
     <Collapse in={requestOpen}>
@@ -33,7 +33,7 @@ export function MutationView() {
           <TextField size="small" fullWidth={false} sx={{ flex: 1, minWidth: 260 }} placeholder="修改意图（如：把 Agent 部分讲浅一点 / 第三章缩短到 60 秒）" value={requestIntent} onChange={(e) => setRequestIntent(e.target.value)} />
           <Button size="small" variant="contained" startIcon={busy === 'modPropose' ? <CircularProgress size={13} color="inherit" /> : <SendRounded />} onClick={createRequest} disabled={busy !== null || !requestIntent.trim()} sx={{ bgcolor: '#626ed1' }}>{busy === 'modPropose' ? '生成提案中…' : '生成提案'}</Button>
         </Stack>
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>输入意图 → AI 生成候选 Proposal（含影响范围）→ 你在详情中确认——意图本身不产生任何变更。</Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>输入意图 → AI 生成候选提案（含影响范围）→ 你在详情中确认——意图本身不产生任何变更。</Typography>
       </Paper>
     </Collapse>
     <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) minmax(360px, .9fr)' }, gap: 2, alignItems: 'start' }}>
@@ -43,6 +43,6 @@ export function MutationView() {
     <Box sx={{ mt: 1.5 }}>
       <CorrectionHistory count={appliedCount} />
     </Box>
-    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 2 }}>批准后停留当前上下文——重生成进度由顶部状态条 + 制作交付 Pipeline 承载（不自动跳转）。</Typography>
+    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 2 }}>批准后停留当前上下文——重生成进度由顶部状态条 + 制作交付管线承载（不自动跳转）。</Typography>
   </Box>
 }

@@ -8,11 +8,11 @@ import type { ProductionProgressSummary } from '../../../progress'
 
 export function WorkspaceStatusBar({ summary }: { summary: ProductionProgressSummary }) {
   const items: { key: string; label: string; value: string; ready: boolean; note: string }[] = [
-    { key: 'repository', label: 'Repository', value: summary.repository.ready ? '✓' : '—', ready: summary.repository.ready, note: '项目已被理解（输入源 + 内容提取完成）' },
-    { key: 'story', label: 'Story', value: summary.story.ready ? '✓' : '—', ready: summary.story.ready, note: '故事蓝图已进入可生产状态（构建完成）' },
-    { key: 'scenes', label: 'Scenes', value: `${summary.scenes.confirmed}/${summary.scenes.total}`, ready: summary.scenes.total > 0 && summary.scenes.confirmed === summary.scenes.total, note: '已确认场景 / 场景总数（Proposal 确认后进入生产链）' },
-    { key: 'production', label: 'Production', value: summary.production.version ?? '—', ready: !!summary.production.version, note: '生产链版本（render 优先，timeline fallback）' },
-    { key: 'final', label: 'Final', value: summary.final.ready ? '✓' : '—', ready: summary.final.ready, note: '最终产物（final_artifact 资产状态，非文件存在）' },
+    { key: 'repository', label: '代码库', value: summary.repository.ready ? '✓' : '—', ready: summary.repository.ready, note: '项目已被理解（输入源 + 内容提取完成）' },
+    { key: 'story', label: '故事蓝图', value: summary.story.ready ? '✓' : '—', ready: summary.story.ready, note: '故事蓝图已进入可生产状态（构建完成）' },
+    { key: 'scenes', label: '场景', value: `${summary.scenes.confirmed}/${summary.scenes.total}`, ready: summary.scenes.total > 0 && summary.scenes.confirmed === summary.scenes.total, note: '已确认场景 / 场景总数（Proposal 确认后进入生产链）' },
+    { key: 'production', label: '生产', value: summary.production.version ?? '—', ready: !!summary.production.version, note: '生产链版本（render 优先，timeline fallback）' },
+    { key: 'final', label: '最终产物', value: summary.final.ready ? '✓' : '—', ready: summary.final.ready, note: '最终产物（final_artifact 资产状态，非文件存在）' },
   ]
   return <Paper variant="outlined" sx={{ p: 1.2, borderRadius: 3, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)', mb: 2, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
     <Typography variant="caption" sx={{ color: '#8a91a0', fontWeight: 800, mr: .5, fontSize: 11 }}>生产进度</Typography>

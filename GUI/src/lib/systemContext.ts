@@ -66,7 +66,7 @@ export function buildSystemContextViewModel(input: {
       ? `${input.explanation.subject.artifact} ${input.explanation.subject.version}`
       : input.impactReport
         ? `${input.impactReport.source.artifact} ${input.impactReport.source.version}`
-        : 'Production Context',
+        : '生产上下文',
     why,
     impact,
     pending: { count: pendingItems.length, items: pendingItems },

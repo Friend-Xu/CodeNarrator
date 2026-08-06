@@ -13,8 +13,8 @@ export function PendingActions() {
   const items = usePendingActions(projection)
 
   return <Paper variant="outlined" sx={{ p: 2.4, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)', mb: 2 }}>
-    <Typography sx={{ fontWeight: 800 }}>待办（Pending Actions）</Typography>
-    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3, mb: 1.5 }}>只展示与路由——处理在所属 Area。</Typography>
+    <Typography sx={{ fontWeight: 800 }}>待办</Typography>
+    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3, mb: 1.5 }}>只展示与路由——处理在所属区域。</Typography>
     {items.length === 0
       ? <Stack direction="row" spacing={1} alignItems="center"><CheckRounded sx={{ color: '#16845b', fontSize: 18 }} /><Typography variant="body2" color="text.secondary">无待办——所有决策点已处理。</Typography></Stack>
       : <Stack spacing={1}>

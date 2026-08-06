@@ -22,7 +22,7 @@ export function FinalOutput({ rt }: { rt: ReturnType<typeof useProductionRuntime
         <Box sx={{ width: 42, height: 42, borderRadius: 2.2, display: 'grid', placeItems: 'center', bgcolor: finalReady ? '#eaf8f1' : '#f3f5f8', color: finalReady ? '#16845b' : '#9aa1b1', flexShrink: 0 }}><PlayArrowRounded /></Box>
         <Box sx={{ minWidth: 0 }}>
           <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-            <Typography sx={{ fontWeight: 800 }}>Final Output</Typography>
+            <Typography sx={{ fontWeight: 800 }}>最终产物</Typography>
             {finalReady ? <StatusChip label="就绪" tone="success" /> : fin.done ? <StatusChip label="过期" tone="warning" /> : <StatusChip label="待生成" tone="neutral" />}
           </Stack>
           {finalReady ? <>
@@ -34,8 +34,8 @@ export function FinalOutput({ rt }: { rt: ReturnType<typeof useProductionRuntime
         </Box>
       </Stack>
       <Stack direction="row" spacing={1} sx={{ flexShrink: 0, flexWrap: 'wrap' }}>
-        {finalReady && finalOut?.format === 'mp4' && <Button size="small" variant="outlined" startIcon={<VisibilityRounded />} onClick={() => setPreviewOpen(!previewOpen)} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>{previewOpen ? '收起预览' : 'Preview'}</Button>}
-        {finalReady && <Button size="small" variant="outlined" startIcon={<FolderOpenRounded />} onClick={openFinalFolder} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>Open Folder</Button>}
+        {finalReady && finalOut?.format === 'mp4' && <Button size="small" variant="outlined" startIcon={<VisibilityRounded />} onClick={() => setPreviewOpen(!previewOpen)} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>{previewOpen ? '收起预览' : '预览'}</Button>}
+        {finalReady && <Button size="small" variant="outlined" startIcon={<FolderOpenRounded />} onClick={openFinalFolder} sx={{ borderColor: '#dfe2f2', color: '#626ed1' }}>打开文件夹</Button>}
         <Button size="small" variant="contained" startIcon={busy === 'compose' ? <CircularProgress size={13} color="inherit" /> : <VideoCameraBackRounded />} onClick={composeFinal} disabled={busy !== null || (missingFirst !== undefined && missingFirst.key !== 'final')} sx={{ bgcolor: '#626ed1' }}>{busy === 'compose' ? '合成中…' : finalReady ? '基于当前版本重新制作' : '生成最终视频'}</Button>
       </Stack>
     </Stack>

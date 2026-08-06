@@ -22,7 +22,7 @@ export function PipelineStatus({ rt }: { rt: ReturnType<typeof useProductionRunt
   return <Paper variant="outlined" sx={{ p: 2.2, borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)' }}>
     <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1.5} sx={{ mb: 1.2, flexWrap: 'wrap' }}>
       <Box>
-        <Typography sx={{ fontWeight: 800 }}>Production Pipeline</Typography>
+        <Typography sx={{ fontWeight: 800 }}>生产管线</Typography>
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>配音 → 时间线 → 渲染 → 出片——状态来自产物版本（只读投影）。</Typography>
       </Box>
       <Button size="small" variant="contained" startIcon={busy === 'genChain' ? <CircularProgress size={13} color="inherit" /> : <PlayArrowRounded />} onClick={produceVideo} disabled={busy !== null} sx={{ bgcolor: '#626ed1', flexShrink: 0 }}>{busy === 'genChain' ? '生产中…' : produceLabel}</Button>

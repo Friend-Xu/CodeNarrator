@@ -4,7 +4,7 @@
 import { Box, Chip, Paper, Typography } from '@mui/material'
 import type { ProposedItem } from '../../hooks/useMutationFlow'
 
-const sourceLabel: Record<string, string> = { assistant: 'Assistant', user: '用户意图', quality: '质量信号' }
+const sourceLabel: Record<string, string> = { assistant: '助手', user: '用户意图', quality: '质量信号' }
 
 export function ProposalList({ items, selectedId, onSelect }: {
   items: ProposedItem[]
@@ -18,8 +18,8 @@ export function ProposalList({ items, selectedId, onSelect }: {
   }
   return <Paper variant="outlined" sx={{ borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)', overflow: 'hidden' }}>
     <Box sx={{ px: 2, py: 1.4, borderBottom: '1px solid #eef0f5' }}>
-      <Typography sx={{ fontWeight: 800, fontSize: 13.5 }}>Proposed Changes</Typography>
-      <Typography variant="caption" color="text.secondary">来源：Assistant / 用户意图 / 质量信号（统一 Flow，不统一生命周期）</Typography>
+      <Typography sx={{ fontWeight: 800, fontSize: 13.5 }}>修改提案</Typography>
+      <Typography variant="caption" color="text.secondary">来源：助手 / 用户意图 / 质量信号（统一流程，不统一生命周期）</Typography>
     </Box>
     {items.map((item) => {
       const selected = selectedId === item.id
@@ -36,7 +36,7 @@ export function ProposalList({ items, selectedId, onSelect }: {
           <Chip size="small" label={sourceLabel[item.source] ?? item.source} sx={{ bgcolor: '#eef0ff', color: '#5264c8', fontWeight: 700, fontSize: 10, height: 20 }} />
           {item.kind === 'correction' && <Chip size="small" label="时间修正" sx={{ bgcolor: '#fff7e8', color: '#b56b11', fontWeight: 700, fontSize: 10, height: 20 }} />}
         </Box>
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .4 }}>影响：{item.impactText} · 状态：Pending</Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .4 }}>影响：{item.impactText} · 状态：待批准</Typography>
       </Box>
     })}
   </Paper>

@@ -16,11 +16,11 @@ import { PendingActions } from './PendingActions'
 import { ProjectIdentity } from './ProjectIdentity'
 
 const STEPS = [
-  { key: 'repository', label: 'Repository' },
-  { key: 'story', label: 'Story' },
-  { key: 'scenes', label: 'Scenes' },
-  { key: 'production', label: 'Production' },
-  { key: 'final', label: 'Final' },
+  { key: 'repository', label: '代码库' },
+  { key: 'story', label: '故事蓝图' },
+  { key: 'scenes', label: '场景' },
+  { key: 'production', label: '生产' },
+  { key: 'final', label: '最终产物' },
 ] as const
 
 export function WorkbenchView() {
@@ -46,7 +46,7 @@ export function WorkbenchView() {
     : 0
 
   return <Box>
-    <SectionHeading eyebrow="Workspace · 01" title="项目工作台" detail="现在需要做什么？——Pending 聚合 + 下一步推荐（不在此处理任何待办）" />
+    <SectionHeading eyebrow="工作台 · 01" title="项目工作台" detail="现在需要做什么？——待办聚合 + 下一步推荐（不在此处理任何待办）" />
     {exists && proj && <>
       <WorkspaceStatusBar summary={deriveProgress(proj)} />
       <PendingActions />
@@ -77,6 +77,6 @@ export function WorkbenchView() {
       <Stack direction="row" spacing={1} alignItems="center"><ErrorOutlineRounded sx={{ color: '#626ed1' }} /><Typography sx={{ fontWeight: 800 }}>尚未创建项目</Typography></Stack>
       <Typography variant="body2" color="text.secondary" sx={{ mt: .6, lineHeight: 1.7 }}>通过顶部「导入」创建项目（GitHub 仓库 URL / 素材文件 + 创作方向预设）。</Typography>
     </Paper>}
-    <Box sx={{ mt: 3, display: 'flex', gap: 1, alignItems: 'center' }}><GraphicEqRounded sx={{ color: '#9aa1b1', fontSize: 16 }} /><Typography variant="caption" color="text.secondary">工作台只回答"现在需要做什么"——不承载创作（Story 问题属故事蓝图，Scene 决策属场景管理）。</Typography></Box>
+    <Box sx={{ mt: 3, display: 'flex', gap: 1, alignItems: 'center' }}><GraphicEqRounded sx={{ color: '#9aa1b1', fontSize: 16 }} /><Typography variant="caption" color="text.secondary">工作台只回答"现在需要做什么"——不承载创作（叙事问题属故事蓝图，场景决策属场景管理）。</Typography></Box>
   </Box>
 }

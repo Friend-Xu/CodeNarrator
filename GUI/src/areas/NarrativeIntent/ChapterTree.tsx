@@ -16,7 +16,7 @@ export function ChapterTree() {
 
   return <Paper variant="outlined" sx={{ borderRadius: 3.5, borderColor: '#e5e8f0', bgcolor: 'rgba(255,255,255,.72)', overflow: 'hidden' }}>
     <Box sx={{ px: 2.2, py: 1.6, borderBottom: '1px solid #eef0f5' }}>
-      <Typography sx={{ fontWeight: 800, fontSize: 14 }}>Story Blueprint</Typography>
+      <Typography sx={{ fontWeight: 800, fontSize: 14 }}>故事蓝图</Typography>
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .3 }}>章节结构（开场钩子 → 口播 → 画面）——只读视图，修改请走修订提案。</Typography>
     </Box>
     {(proj?.review ?? []).length === 0

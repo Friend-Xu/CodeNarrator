@@ -12,6 +12,10 @@ import { AREAS, useWorkspace, type AreaId } from '../../app/WorkspaceContext'
 import { deriveAvailability, LOCKED_REASONS, type Availability } from '../../hooks/useAreaAvailability'
 import { Stack } from '../common/Stack'
 
+const availabilityLabel: Record<Availability, string> = {
+  active: '当前', attention: '待处理', available: '可进入', locked: '锁定',
+}
+
 const toneOf: Record<Availability, { color: string; bg: string; ring: string; badge: string | null }> = {
   active: { color: '#4e5ac3', bg: '#eef0ff', ring: '#8c96ed', badge: null },
   attention: { color: '#b56b11', bg: '#fff7e8', ring: '#f7dfac', badge: '●' },
@@ -59,7 +63,7 @@ export function AreaNavigation() {
               <InfoRounded sx={{ fontSize: 15, color: '#626ed1' }} />
               <Typography sx={{ fontSize: 12, fontWeight: 800 }}>前置条件</Typography>
             </Stack>
-            <Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1.5 }}>满足前置条件后本 Area 自动解锁——先完成上游步骤。</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1.5 }}>满足前置条件后本区域自动解锁——先完成上游步骤。</Typography>
           </Paper>
         </Stack>}
       </DialogContent>
@@ -77,6 +81,6 @@ export function AreaAvailabilityBadge({ area }: { area: AreaId }) {
   const t = toneOf[availability]
   return <Stack direction="row" spacing={.6} alignItems="center">
     {availability === 'attention' && <WarningAmberRounded sx={{ fontSize: 13, color: '#b56b11' }} />}
-    <Typography sx={{ fontSize: 10.5, fontWeight: 800, color: t.color }}>{availability}</Typography>
+    <Typography sx={{ fontSize: 10.5, fontWeight: 800, color: t.color }}>{availabilityLabel[availability]}</Typography>
   </Stack>
 }

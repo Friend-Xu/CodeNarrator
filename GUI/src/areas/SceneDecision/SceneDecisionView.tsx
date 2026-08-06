@@ -21,7 +21,7 @@ export function SceneDecisionView() {
   const chapterOptions = [...new Set(chapters.map((ch) => ch.chapter_id))]
 
   return <Box>
-    <SectionHeading eyebrow="Scene Decision · 02" title="场景管理" detail="这个视频由哪些场景组成？——提案确认后进入生产链（此处无 Timeline 编辑）" action={
+    <SectionHeading eyebrow="场景管理 · 02" title="场景管理" detail="这个视频由哪些场景组成？——提案确认后进入生产链（此处无 Timeline 编辑）" action={
       <Button size="small" variant="contained" startIcon={busy === 'sceneProp' ? <CircularProgress size={13} color="inherit" /> : <VideoCameraBackRounded />} onClick={generateProposals} disabled={busy !== null || !allDone} sx={{ bgcolor: '#626ed1' }}>{busy === 'sceneProp' ? '生成中…' : '生成场景提案'}</Button>
     } />
     <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) minmax(320px, .8fr)' }, gap: 2, alignItems: 'start' }}>

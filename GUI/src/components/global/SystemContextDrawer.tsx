@@ -3,7 +3,7 @@
  * 架构：Backend Projection → Context Adapter → SystemContextViewModel → Drawer
  * （Drawer 只吃 ViewModel，不直接消费 domain object）。
  * 四 Tab：Why? / Impact / Pending Context / Recovery Plan。
- * 冻结：只解释与导航——无 Apply/Execute/Resolve；决策在对应 Area 人工完成。 */
+ * 冻结：只解释与导航——无 Apply/Execute/Resolve；决策在对应区域人工完成。 */
 
 import { Box, Button, Chip, Divider, Drawer, Paper, Typography } from '@mui/material'
 import { ArrowForwardRounded, AutoAwesomeRounded, FactCheckRounded, LayersRounded, PsychologyRounded, RestoreRounded, WarningAmberRounded } from '@mui/icons-material'
@@ -14,10 +14,10 @@ import type { SystemContextViewModel } from '../../lib/systemContext'
 export type SystemContextTab = 'why' | 'impact' | 'pending' | 'recovery'
 
 const TABS: { key: SystemContextTab; label: string; icon: ReactNode }[] = [
-  { key: 'why', label: 'Why?', icon: <PsychologyRounded sx={{ fontSize: 15 }} /> },
-  { key: 'impact', label: 'Impact', icon: <AutoAwesomeRounded sx={{ fontSize: 15 }} /> },
-  { key: 'pending', label: 'Pending Context', icon: <FactCheckRounded sx={{ fontSize: 15 }} /> },
-  { key: 'recovery', label: 'Recovery Plan', icon: <LayersRounded sx={{ fontSize: 15 }} /> },
+  { key: 'why', label: '为什么？', icon: <PsychologyRounded sx={{ fontSize: 15 }} /> },
+  { key: 'impact', label: '影响', icon: <AutoAwesomeRounded sx={{ fontSize: 15 }} /> },
+  { key: 'pending', label: '待办上下文', icon: <FactCheckRounded sx={{ fontSize: 15 }} /> },
+  { key: 'recovery', label: '恢复方案', icon: <LayersRounded sx={{ fontSize: 15 }} /> },
 ]
 
 export function SystemContextDrawer({ viewModel, open, onClose, busy, tab, setTab, onExplain, onImpact, onPlan, onNavigateMutation, onNavigateProduction }: {
@@ -34,9 +34,9 @@ export function SystemContextDrawer({ viewModel, open, onClose, busy, tab, setTa
   onNavigateProduction: () => void
 }) {
   return <Drawer anchor="right" open={open} onClose={onClose} slotProps={{ paper: { sx: { width: { xs: '100%', sm: 460 }, p: 2.2 } } }}>
-    <Typography sx={{ fontWeight: 900, fontSize: 15 }}>System Context · 查看依据</Typography>
-    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.4 }}>AI 为什么提出这个决策——解释层只查看与导航，决策在对应 Area 人工完成。</Typography>
-    <Chip size="small" label={`subject · ${viewModel.subject}`} sx={{ bgcolor: '#eef0ff', color: '#5264c8', fontWeight: 700, fontSize: 10.5, mb: 1.6 }} />
+    <Typography sx={{ fontWeight: 900, fontSize: 15 }}>系统上下文 · 查看依据</Typography>
+    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.4 }}>AI 为什么提出这个决策——解释层只查看与导航，决策在对应区域人工完成。</Typography>
+    <Chip size="small" label={`主题 · ${viewModel.subject}`} sx={{ bgcolor: '#eef0ff', color: '#5264c8', fontWeight: 700, fontSize: 10.5, mb: 1.6 }} />
 
     <Box sx={{ display: 'flex', gap: .6, mb: 1.8, flexWrap: 'wrap' }}>
       {TABS.map((t) => <Button key={t.key} size="small" variant={tab === t.key ? 'contained' : 'outlined'} startIcon={t.icon} onClick={() => setTab(t.key)} sx={tab === t.key ? { bgcolor: '#626ed1' } : { borderColor: '#dfe2f2', color: '#626ed1' }}>{t.label}</Button>)}
@@ -49,11 +49,11 @@ export function SystemContextDrawer({ viewModel, open, onClose, busy, tab, setTa
               <Typography variant="body2" sx={{ fontSize: 13, color: '#5c5240', lineHeight: 1.7 }}>{viewModel.why.summary}</Typography>
             </Paper>
             <Box>
-              <Typography sx={{ fontWeight: 800, fontSize: 12.5, mb: .6 }}>Agent reasoning summary</Typography>
+              <Typography sx={{ fontWeight: 800, fontSize: 12.5, mb: .6 }}>助手推理摘要</Typography>
               <Typography variant="body2" sx={{ fontSize: 12.5, color: '#4d5468', lineHeight: 1.6 }}>{viewModel.why.summary}</Typography>
             </Box>
             <Box>
-              <Typography sx={{ fontWeight: 800, fontSize: 12.5, mb: .6 }}>Evidence（句子级追溯）</Typography>
+              <Typography sx={{ fontWeight: 800, fontSize: 12.5, mb: .6 }}>证据（句子级追溯）</Typography>
               <Stack spacing={.5}>
                 {viewModel.why.evidence.length === 0 && <Typography variant="body2" color="text.secondary" sx={{ fontSize: 12.5 }}>无。</Typography>}
                 {viewModel.why.evidence.map((ev, i) => (
@@ -68,13 +68,13 @@ export function SystemContextDrawer({ viewModel, open, onClose, busy, tab, setTa
               </Stack>
             </Box>
             <Box>
-              <Typography sx={{ fontWeight: 800, fontSize: 12.5, mb: .6 }}>Source artifact</Typography>
+              <Typography sx={{ fontWeight: 800, fontSize: 12.5, mb: .6 }}>来源产物</Typography>
               <Chip size="small" label={viewModel.why.source} sx={{ bgcolor: '#f3f5f8', color: '#6b7280', fontWeight: 700, fontSize: 10.5 }} />
             </Box>
             <Button size="small" variant="outlined" startIcon={<PsychologyRounded />} onClick={onExplain} disabled={busy !== null} sx={{ alignSelf: 'flex-start', borderColor: '#dfe2f2', color: '#626ed1' }}>重新解释</Button>
           </Stack>
         : <Paper variant="outlined" sx={{ p: 2, borderRadius: 2.5, borderColor: '#e5e8f0' }}>
-            <Typography variant="body2" color="text.secondary">未解释——点击「Why?」运行生产事实解释（确定性模板，无 LLM）。</Typography>
+            <Typography variant="body2" color="text.secondary">未解释——点击「为什么？」运行生产事实解释（确定性模板，无 LLM）。</Typography>
             <Button size="small" variant="contained" startIcon={<PsychologyRounded />} onClick={onExplain} sx={{ mt: 1.4, bgcolor: '#626ed1' }}>运行解释</Button>
           </Paper>
     )}
@@ -89,13 +89,13 @@ export function SystemContextDrawer({ viewModel, open, onClose, busy, tab, setTa
                 <Paper key={a.name} variant="outlined" sx={{ px: 1.4, py: .8, borderRadius: 2, borderColor: a.state === 'direct' ? '#f7dfac' : '#e9ebf2', bgcolor: a.state === 'direct' ? '#fffaf0' : '#fafbfe', display: 'flex', alignItems: 'center', gap: 1.2 }}>
                   <WarningAmberRounded sx={{ fontSize: 14, color: '#b56b11' }} />
                   <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#3f4659', flex: 1 }}>{a.name}</Typography>
-                  <Chip size="small" label={a.state} sx={{ bgcolor: a.state === 'direct' ? '#fff0d9' : '#f3f5f8', color: a.state === 'direct' ? '#8a5a10' : '#6b7280', fontWeight: 700, fontSize: 10 }} />
+                  <Chip size="small" label={a.state === 'direct' ? '直接影响' : '间接影响'} sx={{ bgcolor: a.state === 'direct' ? '#fff0d9' : '#f3f5f8', color: a.state === 'direct' ? '#8a5a10' : '#6b7280', fontWeight: 700, fontSize: 10 }} />
                 </Paper>
               ))}
             </Stack>
             {viewModel.impact.unaffected.length > 0 && <>
               <Divider />
-              <Typography sx={{ fontWeight: 800, fontSize: 12.5, mb: .6 }}>Unaffected</Typography>
+              <Typography sx={{ fontWeight: 800, fontSize: 12.5, mb: .6 }}>未受影响</Typography>
               <Stack direction="row" spacing={.6} flexWrap="wrap" useFlexGap>
                 {viewModel.impact.unaffected.map((u) => <Chip key={u} size="small" label={u} sx={{ bgcolor: '#eaf8f1', color: '#16845b', fontWeight: 700, fontSize: 10.5 }} />)}
               </Stack>
@@ -103,14 +103,14 @@ export function SystemContextDrawer({ viewModel, open, onClose, busy, tab, setTa
             <Button size="small" variant="outlined" startIcon={<AutoAwesomeRounded />} onClick={onImpact} disabled={busy !== null} sx={{ alignSelf: 'flex-start', borderColor: '#dfe2f2', color: '#626ed1' }}>重新分析影响</Button>
           </Stack>
         : <Paper variant="outlined" sx={{ p: 2, borderRadius: 2.5, borderColor: '#e5e8f0' }}>
-            <Typography variant="body2" color="text.secondary">未分析——点击「Impact」查看 timeline 变更的影响范围（解释性投影，不决定生产动作）。</Typography>
+            <Typography variant="body2" color="text.secondary">未分析——点击「影响」查看时间线变更的影响范围（解释性投影，不决定生产动作）。</Typography>
             <Button size="small" variant="contained" startIcon={<AutoAwesomeRounded />} onClick={onImpact} sx={{ mt: 1.4, bgcolor: '#626ed1' }}>运行影响分析</Button>
           </Paper>
     )}
 
     {tab === 'pending' && (
       <Stack spacing={1.2}>
-        <Typography variant="caption" color="text.secondary">等待用户决策的事项（attention item 聚合展示）——处理仍在对应 Area。</Typography>
+        <Typography variant="caption" color="text.secondary">等待用户决策的事项（关注项聚合展示）——处理仍在对应区域。</Typography>
         {viewModel.pending.count === 0
           ? <Paper variant="outlined" sx={{ p: 2, borderRadius: 2.5, borderColor: '#e5e8f0' }}><Typography variant="body2" color="text.secondary">无待决策事项。</Typography></Paper>
           : <Stack spacing={.8}>
@@ -120,7 +120,7 @@ export function SystemContextDrawer({ viewModel, open, onClose, busy, tab, setTa
                     <Chip size="small" label={{ scene_proposal: '场景', modification: '修改', correction: '时间修正' }[item.kind]} sx={{ bgcolor: '#eef0ff', color: '#5264c8', fontWeight: 700, fontSize: 10 }} />
                     <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: '#3f4659', flex: 1, minWidth: 0 }}>{item.summary}</Typography>
                   </Stack>
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .4 }}>{item.id}{item.source ? ` · source: ${item.source}` : ''}</Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .4 }}>{item.id}{item.source ? ` · 来源：${item.source}` : ''}</Typography>
                 </Paper>
               ))}
             </Stack>}
@@ -132,7 +132,7 @@ export function SystemContextDrawer({ viewModel, open, onClose, busy, tab, setTa
       viewModel.recovery.available
         ? <Stack spacing={1.2}>
             <Typography variant="caption" color="text.secondary">{viewModel.recovery.status}</Typography>
-            <Typography sx={{ fontWeight: 800, fontSize: 12.5, mb: .4 }}>Next steps</Typography>
+            <Typography sx={{ fontWeight: 800, fontSize: 12.5, mb: .4 }}>下一步</Typography>
             <Stack spacing={.6}>
               {viewModel.recovery.nextSteps.map((s, i) => (
                 <Paper key={i} variant="outlined" sx={{ px: 1.4, py: .9, borderRadius: 2, borderColor: '#e9ebf2', bgcolor: '#fafbfe', display: 'flex', alignItems: 'center', gap: 1.2 }}>
