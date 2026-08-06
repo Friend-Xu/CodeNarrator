@@ -24,6 +24,7 @@ CLAUDE.md
 .codenarrator/
 workspace/
 .playwright-mcp/
+.runtime/
 *.stackdump
 
 # GUI build artifacts
