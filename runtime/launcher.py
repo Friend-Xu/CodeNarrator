@@ -11,6 +11,7 @@
 Launcher 只管理自己启动的进程；复用实例不在 Job 内，不受 launcher 生命周期影响。
 """
 
+import argparse
 import ctypes
 import os
 import subprocess
@@ -201,6 +202,11 @@ def _reuse_or_fail(port: int, url: str, urls: list[str], name: str) -> bool:
 
 def _main() -> int:
     global _JOB
+    parser = argparse.ArgumentParser(description="CodeNarrator Runtime Supervisor")
+    parser.add_argument("--build", action="store_true",
+                        help="生产模式：先构建 GUI，仅启动后端（dist 静态服务，:8000）")
+    args = parser.parse_args()
+
     log("launcher", f"CodeNarrator Runtime —— {ROOT}")
     log("launcher", "preflight（doctor --preflight）...")
     preflight = subprocess.run(
@@ -218,34 +224,30 @@ def _main() -> int:
 
     procs: dict[str, subprocess.Popen] = {}
 
-    backend = _decide(bootstrap.BACKEND_PORT, bootstrap.is_backend_commandline)
-    if backend == "block":
-        _blocked(bootstrap.BACKEND_PORT, "backend")
-        return 1
-    if backend == "reuse":
-        log("launcher", f":{bootstrap.BACKEND_PORT} 已有 CodeNarrator 实例，复用")
-        if not _reuse_or_fail(bootstrap.BACKEND_PORT, BACKEND_URL,
-                              BACKEND_HEALTH_URLS, "backend"):
+    if args.build:
+        if not _run_build():
             return 1
-    else:
-        procs["backend"] = _spawn("backend",
-            [str(bootstrap.python_executable()), "src/ui/server.py"],
-            {"CODENARRATOR_PORT": str(bootstrap.BACKEND_PORT)})
-
-    frontend = _decide(bootstrap.FRONTEND_PORT, bootstrap.is_frontend_commandline)
-    if frontend == "block":
-        _blocked(bootstrap.FRONTEND_PORT, "frontend")
-        return 1
-    if frontend == "reuse":
-        log("launcher", f":{bootstrap.FRONTEND_PORT} 已有 CodeNarrator 实例，复用")
-        if not _reuse_or_fail(bootstrap.FRONTEND_PORT, FRONTEND_URL,
-                              FRONTEND_HEALTH_URLS, "frontend"):
+        if not _backend_proc(procs):
             return 1
+        browser_url = f"http://localhost:{bootstrap.BACKEND_PORT}"
     else:
-        procs["frontend"] = _spawn("frontend",
-            ["cmd.exe", "/c", "npm", "run", "dev"],
-            {"VITE_BACKEND": BACKEND_URL},
-            cwd=ROOT / "GUI")
+        if not _backend_proc(procs):
+            return 1
+        frontend = _decide(bootstrap.FRONTEND_PORT, bootstrap.is_frontend_commandline)
+        if frontend == "block":
+            _blocked(bootstrap.FRONTEND_PORT, "frontend")
+            return 1
+        if frontend == "reuse":
+            log("launcher", f":{bootstrap.FRONTEND_PORT} 已有 CodeNarrator 实例，复用")
+            if not _reuse_or_fail(bootstrap.FRONTEND_PORT, FRONTEND_URL,
+                                  FRONTEND_HEALTH_URLS, "frontend"):
+                return 1
+        else:
+            procs["frontend"] = _spawn("frontend",
+                ["cmd.exe", "/c", "npm", "run", "dev"],
+                {"VITE_BACKEND": BACKEND_URL},
+                cwd=ROOT / "GUI")
+        browser_url = FRONTEND_URL.replace("127.0.0.1", "localhost")
 
     if not procs:
         log("launcher", "全部服务已在运行——打开浏览器。")
@@ -259,7 +261,7 @@ def _main() -> int:
         _wait_health(BACKEND_HEALTH_URLS, "backend", 20.0)
     if "frontend" in procs:
         _wait_health(FRONTEND_HEALTH_URLS, "frontend", 40.0)
-    log("launcher", f"就绪 —— 浏览器打开 {FRONTEND_URL.replace('127.0.0.1', 'localhost')}")
+    log("launcher", f"就绪 —— 浏览器打开 {browser_url}")
     _open_browser()
 
     exit_event = threading.Event()
@@ -290,6 +292,37 @@ def _blocked(port: int, name: str) -> None:
     log("launcher", f"  PID: {pid}")
     log("launcher", f"  Process: {owner}")
     log("launcher", f"  请关闭占用程序后重试（不会自动换端口 / 不会自动 kill）")
+
+
+def _run_build() -> bool:
+    """生产模式前置：构建 GUI（输出直接显示在 launcher 窗口）。"""
+    log("launcher", "构建 GUI（npm run build，约 7 秒）...")
+    r = subprocess.run(
+        ["cmd.exe", "/c", "npm", "run", "build"],
+        cwd=ROOT / "GUI",
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    if r.returncode != 0:
+        log("launcher", f"GUI 构建失败（rc={r.returncode}）——检查 node / npm 后重试。")
+        return False
+    log("launcher", "GUI 构建完成（dist 由后端 :8000 静态服务）")
+    return True
+
+
+def _backend_proc(procs: dict[str, subprocess.Popen]) -> bool:
+    """backend 端口决策 + 启动/复用。返回 False = 阻断退出。"""
+    backend = _decide(bootstrap.BACKEND_PORT, bootstrap.is_backend_commandline)
+    if backend == "block":
+        _blocked(bootstrap.BACKEND_PORT, "backend")
+        return False
+    if backend == "reuse":
+        log("launcher", f":{bootstrap.BACKEND_PORT} 已有 CodeNarrator 实例，复用")
+        return _reuse_or_fail(bootstrap.BACKEND_PORT, BACKEND_URL,
+                              BACKEND_HEALTH_URLS, "backend")
+    procs["backend"] = _spawn("backend",
+        [str(bootstrap.python_executable()), "src/ui/server.py"],
+        {"CODENARRATOR_PORT": str(bootstrap.BACKEND_PORT)})
+    return True
 
 
 def _teardown(procs: dict[str, subprocess.Popen], results: dict[str, int]) -> None:

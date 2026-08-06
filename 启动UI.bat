@@ -1,86 +1,9 @@
 @echo off
-setlocal enabledelayedexpansion
-title CodeNarrator ¹¤×÷Ì¨
+rem CodeNarrator å…¥å£ï¼ˆç”Ÿäº§æ¨¡å¼ï¼‰â€”â€”æž„å»º GUI å¹¶å¯åŠ¨åŽç«¯ï¼Œå•çª—å£ç®¡ç†
+rem å…¨éƒ¨ç¼–æŽ’åœ¨ runtime/launcher.pyï¼ˆJob ç”Ÿå‘½å‘¨æœŸ / ç«¯å£èº«ä»½è¯Šæ–­ / å•çª—å£æ—¥å¿—ï¼‰
+chcp 65001 >nul
+title CodeNarrator
 cd /d "%~dp0"
-
-echo ============================================
-echo   CodeNarrator ¡¤ ÈË»úÐ­×÷´´×÷¹¤×÷Ì¨
-echo ============================================
-echo.
-
-REM 0. »·¾³¼ì²é
-if not exist "python\python.exe" (
-    echo [´íÎó] Î´ÕÒµ½ python\python.exe£¨Ç¶ÈëÊ½ Python È±Ê§£©
-    pause
-    exit /b 1
-)
-
-REM 1. ¶Ë¿Ú·ÖÅä£º´Ó 8000 Æð£»±»²ÐÁôµÄ CodeNarrator ½ø³ÌÕ¼ÓÃ ¡ú ×Ô¶¯ÇåÀíºó¼ÌÐø£»
-REM    ±»ÆäËû³ÌÐòÕ¼ÓÃ ¡ú ²»ÎóÉ±£¬×Ô¶¯»»ÏÂÒ»¶Ë¿Ú£¨8001¡­8010£©¡£
-set PORT=8000
-:portloop
-netstat -ano | findstr ":%PORT%" | findstr "LISTENING" >nul 2>&1
-if errorlevel 1 goto portok
-
-for /f "tokens=5" %%P in ('netstat -ano ^| findstr ":%PORT%" ^| findstr "LISTENING"') do set OCCUPIER=%%P
-set LEFTOVER=0
-for /f "delims=" %%C in ('wmic process where ProcessId=!OCCUPIER! get CommandLine 2^>nul ^| findstr /i "server.py src.ui.server"') do set LEFTOVER=1
-if "!LEFTOVER!"=="1" (
-    echo [ÇåÀí] ¶Ë¿Ú %PORT% ±»²ÐÁôµÄ CodeNarrator ½ø³Ì£¨PID !OCCUPIER!£©Õ¼ÓÃ£¬×Ô¶¯ÇåÀíºó¼ÌÐø...
-    taskkill /PID !OCCUPIER! /F >nul 2>&1
-    timeout /t 1 /nobreak >nul
-    goto portok
-)
-echo [ÌáÊ¾] ¶Ë¿Ú %PORT% ±»ÆäËû³ÌÐò£¨PID !OCCUPIER!£©Õ¼ÓÃ£¬³¢ÊÔÏÂÒ»¶Ë¿Ú...
-set /a PORT+=1
-if %PORT% gtr 8010 (
-    echo [´íÎó] ¶Ë¿Ú 8000~8010 ¾ù±»ÆäËû³ÌÐòÕ¼ÓÃ£¬ÎÞ·¨Æô¶¯¡£
-    echo        ¿ÉÊÖ¶¯Ö¸¶¨¶Ë¿Ú£ºset CODENARRATOR_PORT=8020 ºóÖØÐÂÔËÐÐ¡£
-    pause
-    exit /b 1
-)
-goto portloop
-:portok
-
-REM 2. ¹¹½¨ GUI£¨Ã¿´ÎÆô¶¯¹¹½¨ÑéÖ¤Óë²úÎïÒ»ÖÂ£¬Ô¼ 7 Ãë£©
-echo [1/2] ¹¹½¨ GUI...
-call npm --prefix GUI run build
-if errorlevel 1 (
-    echo.
-    echo [´íÎó] GUI ¹¹½¨Ê§°Ü£¬Çë¼ì²é node / npm »·¾³¡£
-    pause
-    exit /b 1
-)
-echo        ¹¹½¨Íê³É¡£
-
-REM 3. Æô¶¯ºó¶Ë·þÎñ£¨¶ÀÁ¢´°¿Ú£»¹Ø±Õ "CodeNarrator Server" ´°¿Ú¼´Í£Ö¹·þÎñ£©
-echo [2/2] Æô¶¯ºó¶Ë·þÎñ http://127.0.0.1:%PORT% ...
-start "CodeNarrator Server" cmd /k "set CODENARRATOR_PORT=%PORT% && python\python.exe src\ui\server.py"
-
-REM 4. µÈ´ý·þÎñ¾ÍÐ÷£¨×î¶à 30 Ãë£©
-echo        µÈ´ý·þÎñ¾ÍÐ÷...
-set /a tries=0
-:waitloop
-curl -s -o nul http://127.0.0.1:%PORT%/api/state
-if errorlevel 1 (
-    set /a tries+=1
-    if !tries! geq 30 (
-        echo.
-        echo [´íÎó] 30 ÃëÄÚ·þÎñÎ´¾ÍÐ÷£¬Çë²é¿´ "CodeNarrator Server" ´°¿ÚÈÕÖ¾¡£
-        pause
-        exit /b 1
-    )
-    timeout /t 1 /nobreak >nul
-    goto waitloop
-)
-
-REM 5. ´ò¿ªä¯ÀÀÆ÷
-start "" http://127.0.0.1:%PORT%
-echo.
-echo ============================================
-echo   Æô¶¯Íê³É£¡ÒÑ´ò¿ª http://127.0.0.1:%PORT%
-echo   ¹Ø±Õ "CodeNarrator Server" ´°¿Ú¼´Í£Ö¹·þÎñ¡£
-echo   ÌáÊ¾£ºµ±Ç°ÎªÕæÊµÄ£Ê½£¨Ä¬ÈÏ£©£»Ä£°åÑÝÊ¾Ä£Ê½¿ÉÉèÖÃ E2E_TEMPLATE=1¡£
-echo ============================================
+python\python.exe runtime\launcher.py --build
 echo.
 pause
