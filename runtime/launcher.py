@@ -229,7 +229,9 @@ def _main() -> int:
             return 1
         if not _backend_proc(procs):
             return 1
-        browser_url = f"http://localhost:{bootstrap.BACKEND_PORT}"
+        # uvicorn 绑定 127.0.0.1（IPv4 only）——浏览器 URL 必须用 127.0.0.1：
+        # localhost 会被解析为 ::1（IPv6）导致 ERR_CONNECTION_REFUSED
+        browser_url = f"http://127.0.0.1:{bootstrap.BACKEND_PORT}"
     else:
         if not _backend_proc(procs):
             return 1
@@ -251,7 +253,7 @@ def _main() -> int:
 
     if not procs:
         log("launcher", "全部服务已在运行——打开浏览器。")
-        _open_browser()
+        _open_browser(browser_url)
         return 0
 
     for name, proc in procs.items():
@@ -262,7 +264,7 @@ def _main() -> int:
     if "frontend" in procs:
         _wait_health(FRONTEND_HEALTH_URLS, "frontend", 40.0)
     log("launcher", f"就绪 —— 浏览器打开 {browser_url}")
-    _open_browser()
+    _open_browser(browser_url)
 
     exit_event = threading.Event()
     results: dict[str, int] = {}
@@ -342,11 +344,11 @@ def _teardown(procs: dict[str, subprocess.Popen], results: dict[str, int]) -> No
     log("launcher", "all services stopped")
 
 
-def _open_browser() -> None:
+def _open_browser(url: str) -> None:
     try:
-        os.startfile(FRONTEND_URL.replace("127.0.0.1", "localhost"))
+        os.startfile(url)
     except OSError:
-        log("launcher", "浏览器自动打开失败，请手动访问")
+        log("launcher", f"浏览器自动打开失败，请手动访问 {url}")
 
 
 if __name__ == "__main__":
