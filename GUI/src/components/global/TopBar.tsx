@@ -1,8 +1,8 @@
 /** GUI Refactor Step 1：Top Bar（从 App.tsx header 提取）。
- * 内容：Logo（→工作台）/ 项目切换（WF8）/ 导入 / 设置（Step 2+ 接入导入与设置入口）。 */
+ * 内容：Logo（→工作台）/ 项目切换 / 导入（Step 2 补全：ImportProjectDialog）/ 通知 / 头像。 */
 
 import { Avatar, Box, Button, Divider, IconButton, Menu, MenuItem, Typography } from '@mui/material'
-import { ArrowDropDownRounded, NotificationsNoneRounded, PlayArrowRounded } from '@mui/icons-material'
+import { ArrowDropDownRounded, FileOpenRounded, NotificationsNoneRounded, PlayArrowRounded } from '@mui/icons-material'
 import { useState } from 'react'
 import { Stack } from '../common/Stack'
 
@@ -29,6 +29,7 @@ export function TopBar({ project, projects, onSwitchProject, onCreateProject, on
       </Menu>
     </Stack>
     <Stack direction="row" spacing={1.2} alignItems="center">
+      <Button variant="contained" startIcon={<FileOpenRounded />} onClick={onCreateProject} sx={{ bgcolor: '#626ed1', textTransform: 'none', fontWeight: 700, boxShadow: 'none', '&:hover': { bgcolor: '#5264c8' } }}>导入</Button>
       <IconButton size="small" onClick={onNotify} sx={{ color: '#82899a' }}><NotificationsNoneRounded /></IconButton>
       <Avatar sx={{ width: 32, height: 32, bgcolor: '#252a3c', fontSize: 12, fontWeight: 800 }}>L</Avatar>
     </Stack>
